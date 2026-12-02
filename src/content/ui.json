@@ -51,6 +51,17 @@
   "combine.done.hint": "合好了，回捏还能再调。",
   "combine.replay": "再看一遍",
   "combine.back": "上一步：捏",
+  "combine.next": "下一步：摆姿势",
   "combine.failed": "人物网格加载失败，刷新重试",
+  "pose.title": "姿势",
+  "pose.hint": "选一个姿势，骨骼带着四个部位补帧过去。可以随时换。",
+  "pose.switching": "在摆……",
+  "pose.back": "上一步：合体",
+  "pose.failed": "人物网格加载失败，刷新重试",
+  "pose.preset.stand": "站",
+  "pose.preset.sit": "坐",
+  "pose.preset.lean": "倚",
+  "pose.preset.kneel": "跪",
+  "pose.preset.crossLeg": "盘腿",
   "split.merging": "泥在合……"
 }

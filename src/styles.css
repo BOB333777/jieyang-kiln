@@ -74,7 +74,8 @@ canvas {
 }
 
 .split-panel,
-.combine-panel {
+.combine-panel,
+.pose-panel {
   width: min(640px, 100%);
   margin: 0 auto;
   display: flex;
@@ -88,12 +89,35 @@ canvas {
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
 }
 
-/* 合体阶段的状态行（同阴干的 dry-status 一套样式，见各阶段面板） */
-.combine-status {
+/* 合体 / 姿势阶段的状态行（同阴干的 dry-status 一套样式，见各阶段面板） */
+.combine-status,
+.pose-status {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink-dim);
+}
+
+/* ─── 姿势：五个预设按钮 ─── */
+
+.pose-presets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.pose-presets button {
+  min-height: 44px;
+  padding: 8px 22px;
+}
+
+.pose-presets button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 /* ─── 四段滑杆 ─── */
@@ -265,7 +289,8 @@ button:disabled {
   .stage-head h1 { font-size: 17px; }
   .stage-head .hint { font-size: 12px; }
   .split-panel,
-  .combine-panel { padding: 12px; border-radius: 14px; }
+  .combine-panel,
+  .pose-panel { padding: 12px; border-radius: 14px; }
   .split-track { height: 56px; }
   .split-seg { font-size: 12px; }
 }

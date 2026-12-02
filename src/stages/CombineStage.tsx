@@ -4,6 +4,7 @@ import { store, useSession } from '../game/session'
 import { ASSEMBLE_SECONDS } from '../render/parts'
 import { acquirePartRig } from '../render/partStore'
 import { useStudio } from '../render/StudioScene'
+import { poseOf } from '../sim/pose'
 import { morphWeights } from '../sim/shape'
 import { PARTS } from '../sim/split'
 
@@ -14,9 +15,9 @@ type Phase = 'assembling' | 'done'
  *
  * 数据真相还是 s2_shape + s1_split——整身只是它们的另一种显示：拆泥比例走
  * gen_split_* 夸张 morph（缝口连续），滑杆形变原样保留。进场播一次合体补帧，
- * 播完可以「再看一遍」；后续阶段（姿势 / 衣服 / 阴干）都在这一尊上做。
+ * 播完可以「再看一遍」；之后按存档里的姿势摆好（#28），后续阶段都在这一尊上做。
  */
-export function CombineStage({ onBack }: { onBack: () => void }) {
+export function CombineStage({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { canSave, discarded } = useSession()
   const [phase, setPhase] = useState<Phase>('assembling')
   const [ready, setReady] = useState(false)
@@ -72,7 +73,8 @@ export function CombineStage({ onBack }: { onBack: () => void }) {
         runningRef.current = false
         phaseRef.current = 'done'
         setPhase('done')
-        // 拼好了：镜头凑近看整身（合体前是总览，看四块飞过来）
+        // 拼好了：按存档里的姿势摆好（没有就是站姿），镜头凑近看整身
+        parts.restorePose(poseOf(store.get().session))
         const frame = parts.figureFrame()
         if (frame) studio.focusOn(frame.center, frame.radius, 0.2)
       }
@@ -105,6 +107,9 @@ export function CombineStage({ onBack }: { onBack: () => void }) {
         <div className="stage-actions">
           <button type="button" className="ghost" onClick={onBack}>
             {t('combine.back')}
+          </button>
+          <button type="button" onClick={onNext} disabled={!ready || failed || phase !== 'done'}>
+            {t('combine.next')}
           </button>
         </div>
       </div>
