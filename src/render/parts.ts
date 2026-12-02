@@ -271,7 +271,11 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
     // 世界变换恒等），矩阵手工刷新；DetachedBindMode + 恒等 bindMatrix。
     skelBones = src.skeleton.bones
     poseRoot = new THREE.Group()
-    for (const bone of skelBones) poseRoot.add(bone)
+    // 只重挂根骨（父不是骨的）：把整条骨骼链搬到孤儿组上，层级关系保持原样——
+    // 逐个 add 会把每一根都拍平到组下，关节链就断了。
+    for (const bone of skelBones) {
+      if (!bone.parent || !(bone.parent as THREE.Bone).isBone) poseRoot.add(bone)
+    }
     poseRoot.updateMatrixWorld(true)
     skeleton = new THREE.Skeleton(skelBones)
     skeleton.calculateInverses()
