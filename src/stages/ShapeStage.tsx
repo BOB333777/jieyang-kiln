@@ -8,13 +8,13 @@ import { BIRTH_SECONDS, createPartRig, type PartRig } from '../render/parts'
 import { useStudio } from '../render/StudioScene'
 import type { Studio } from '../render/studio'
 import { PARTS } from '../sim/split'
-import { defaultShapeState, morphWeights, shapeSliders } from '../sim/shape'
+import { defaultShapeState, morphWeights, poseUnlocked, shapeSliders } from '../sim/shape'
 
 /**
  * ② 捏：点工位上的泥块 → 播「泥块 → 默认部位」的出生动画 → 右侧抽屉滑出、滑杆可用。
  * 动画期间不接受新的点选；已出生过的部位再点直接开抽屉（形状保持）。
  */
-export function ShapeStage({ onBack }: { onBack: () => void }) {
+export function ShapeStage({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { session, canSave, discarded } = useSession()
   const [openPart, setOpenPart] = useState<Part | null>(null)
   const [busy, setBusy] = useState<Part | null>(null)
@@ -235,6 +235,9 @@ export function ShapeStage({ onBack }: { onBack: () => void }) {
             </button>
             <button type="button" className="ghost" onClick={restart}>
               {t('shape.reset')}
+            </button>
+            <button type="button" onClick={onNext} disabled={!poseUnlocked(session)}>
+              {t(poseUnlocked(session) ? 'shape.next.combine' : 'shape.next.locked')}
             </button>
           </div>
         </div>

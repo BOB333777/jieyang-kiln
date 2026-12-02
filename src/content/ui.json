@@ -42,5 +42,15 @@
   "shape.legs.footSize": "脚大",
   "shape.reset": "从头再来",
   "shape.back.split": "上一步：分泥",
+  "shape.next.combine": "下一步：合体",
+  "shape.next.locked": "先捏完四个部位",
+  "combine.title": "合体",
+  "combine.hint": "四块泥正拼回一尊人。头分得多，人就头大身子小。",
+  "combine.hint.done": "一尊人已经拼好。之后的步骤都在这一尊上做。",
+  "combine.assembling": "四块在合……",
+  "combine.done.hint": "合好了，回捏还能再调。",
+  "combine.replay": "再看一遍",
+  "combine.back": "上一步：捏",
+  "combine.failed": "人物网格加载失败，刷新重试",
   "split.merging": "泥在合……"
 }

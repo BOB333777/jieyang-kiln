@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { StudioScene } from './render/StudioScene'
-import { SplitStage } from './stages/SplitStage'
+import { CombineStage } from './stages/CombineStage'
 import { ShapeStage } from './stages/ShapeStage'
+import { SplitStage } from './stages/SplitStage'
 import { store } from './game/session'
+
+type Stage = 'split' | 'shape' | 'combine'
 
 export default function App() {
   // 阶段闸门：拆泥动画播完才切到捏；已确认的存档直接进捏
-  const [stage, setStage] = useState<'split' | 'shape'>(() => (store.get().session.s1_confirmed ? 'shape' : 'split'))
+  const [stage, setStage] = useState<Stage>(() => (store.get().session.s1_confirmed ? 'shape' : 'split'))
   // 从捏退回拆泥时，先倒放合并；之后正常拆泥流程不再触发
   const [mergeOnEnter, setMergeOnEnter] = useState(false)
 
@@ -29,13 +32,19 @@ export default function App() {
             setStage('shape')
           }}
         />
-      ) : (
+      ) : stage === 'shape' ? (
         <ShapeStage
           onBack={() => {
             setMergeOnEnter(true)
             setStage('split')
           }}
+          onNext={() => {
+            store.flush()
+            setStage('combine')
+          }}
         />
+      ) : (
+        <CombineStage onBack={() => setStage('shape')} />
       )}
     </StudioScene>
   )
