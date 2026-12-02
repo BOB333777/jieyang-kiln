@@ -5,9 +5,11 @@ import shapeData from '../data/shape.json'
 import splitData from '../data/split.json'
 import type { Part, Split } from '../game/types'
 import { exaggerationFactors, figureScale } from '../sim/assemble'
+import { presetBones, TRANSITION_MS, type PoseName } from '../sim/pose'
 import { PARTS } from '../sim/split'
 import { poseOf, poseYaw } from '../sim/shape'
 import { chunkRadius, chunkVolume, createClayMaterial, SPLIT_ANIM, SPLIT_SECONDS } from './clay'
+import { applyJointPositions, boneWorldsAt, jointAnchors, morphedJointPositions, morphedVertex, type JointAnchor } from './joints'
 import { createClayBlob, type BlobBall, type ClayBlob } from './metaball'
 import { statureDelta } from './stature'
 
@@ -49,6 +51,11 @@ const SPLIT_MORPH_NAMES = Object.values(SPLIT_MORPH)
 
 /** 整身朝向：和工位同一 yaw（正面朝摄像机），不躺平、不保留拖动。 */
 const FIGURE_QUAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), poseYaw() * THREE.MathUtils.DEG2RAD)
+
+/** 蒙皮绑定矩阵：顶点就在骨骼的模型空间里，恒等即可（DetachedBindMode）。 */
+const IDENTITY_BIND = new THREE.Matrix4()
+
+const DEG2RAD = Math.PI / 180
 const DISPLAY = BIRTH.display
 const FILL = BIRTH.fill
 const BLOB = BIRTH.blob
@@ -121,6 +128,15 @@ export interface PartRig {
   showFigure(): void
   /** 整身包围盒的中心与半径（世界坐标）：镜头取景用 */
   figureFrame(): { center: THREE.Vector3; radius: number } | null
+  /**
+   * ③ 姿势：设目标预设，从当前姿态补帧过去（时长数据表 pose.json）。
+   * 重复设同一预设不重启。贴桌高度随姿势插值（坐 / 跪的最低点不是脚底）。
+   */
+  setPoseTarget(preset: PoseName | null): void
+  /** 每帧推进姿势补帧（studio.frame 调用）；还在播返回 true。 */
+  advancePose(dt: number): boolean
+  /** 读档恢复：直接到目标姿势的终态，不播补帧。 */
+  restorePose(preset: PoseName | null): void
   dispose(): void
 }
 
@@ -194,6 +210,8 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   const slots = {} as Record<Part, PartSlot | null>
   let split: Split = { ...DEFAULT_SPLIT }
   let disposed = false
+  /** 每顶点的归属部位（骨架跟随按部位读 morph 权重；build 里算好填进来） */
+  let partOfVertex: readonly Part[] = []
   const ready = build()
   /** 合体状态：整身统一缩放、每部位夸张权重（= e_p − 1）、贴桌高度（夸张前 / 后）与整身锚点。 */
   const figure = {
@@ -204,6 +222,31 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
     /** 整身锚点：四块包围盒并集的底面（模型空间）。不贴地的部位（头）的 holder 高度 = 底面高出整身底面的量 × S */
     minY: 0,
   }
+  /** ③ 姿势状态：骨骼当前 / 目标局部旋转（从静止位出发）与贴桌增量。 */
+  const pose = {
+    /** 静止位每骨的局部四元数（GLB 原值；姿势 = rest × local） */
+    rest: new Map<string, THREE.Quaternion>(),
+    current: new Map<string, THREE.Quaternion>(),
+    from: new Map<string, THREE.Quaternion>(),
+    target: new Map<string, THREE.Quaternion>(),
+    /** 姿势带来的贴桌增量（相对 assemble 的 figure.seatEnd） */
+    seat: 0,
+    seatFrom: 0,
+    seatTo: 0,
+    t: 0,
+    active: false,
+    preset: null as PoseName | null,
+    /** 每预设的贴桌增量缓存（CPU 蒙皮算一次，切换时复用） */
+    seats: new Map<PoseName, number>(),
+    /** morph 权重变过，关节位要重算（骨架跟随） */
+    jointsDirty: true,
+  }
+  /** 蒙皮骨架与骨骼树（孤儿树：不入场景，世界变换恒等，矩阵手工刷新） */
+  let skeleton: THREE.Skeleton | null = null
+  let skelBones: THREE.Bone[] = []
+  let poseRoot: THREE.Group | null = null
+  /** 每根骨的关节锚点（静止位附近的一圈顶点，骨架跟随） */
+  let anchors = new Map<string, JointAnchor>()
 
   async function build(): Promise<void> {
     const gltf = await new GLTFLoader().loadAsync(assetId('body.clay').url)
@@ -221,11 +264,26 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
     const src: THREE.SkinnedMesh = source
     const geo = src.geometry
     const boneNames = skeletonNames(src)
-    const partOfVertex = classifyVertices(geo, boneNames)
+    partOfVertex = classifyVertices(geo, boneNames)
     const triangles = splitTriangles(geo, partOfVertex)
+
+    // ③ 姿势的蒙皮骨架：骨骼从 GLB 场景里拿出来挂到孤儿树上（不入场景、
+    // 世界变换恒等），矩阵手工刷新；DetachedBindMode + 恒等 bindMatrix。
+    skelBones = src.skeleton.bones
+    poseRoot = new THREE.Group()
+    for (const bone of skelBones) poseRoot.add(bone)
+    poseRoot.updateMatrixWorld(true)
+    skeleton = new THREE.Skeleton(skelBones)
+    skeleton.calculateInverses()
+    for (const bone of skelBones) pose.rest.set(bone.name, bone.quaternion.clone())
 
     const names = morphNames(src)
     const bones = bonePositions(src, boneNames)
+    // 关节锚点：每根骨静止位附近的一圈顶点，骨架跟随用
+    anchors = jointAnchors(
+      geo.attributes.position,
+      skelBones.map((bone) => ({ name: bone.name, pos: bones.get(bone.name) ?? new THREE.Vector3() })),
+    )
     const generated = generateMorphs(geo, partOfVertex, bones, boneNames)
     const splitMorphs = generateSplitMorphs(geo, bones, boneNames)
     for (const g of [...generated, ...splitMorphs]) {
@@ -252,7 +310,9 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const material = createClayMaterial() as THREE.MeshStandardMaterial
       // 双面：没封上的切口（比如身体那条扭曲大环）看到的是泥色内壁，而不是穿到房间
       if (CAP.innerSide) material.side = THREE.DoubleSide
-      const mesh = new THREE.Mesh(partGeo, material)
+      // 蒙皮网格：四个部位绑同一个骨架（静止位蒙皮 = 恒等，工位显示与之前一致）；
+      // 摆姿势时每块跟着自己的骨骼权重动（部位跟随）
+      const mesh = new THREE.SkinnedMesh(partGeo, material)
       mesh.visible = false
       mesh.castShadow = true
       mesh.receiveShadow = true
@@ -261,6 +321,10 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
         return a
       }, {})
       mesh.morphTargetInfluences = new Array(names.length).fill(0)
+      if (skeleton) {
+        mesh.bind(skeleton, IDENTITY_BIND)
+        mesh.bindMode = THREE.DetachedBindMode
+      }
 
       const bounds = boundsOf(geo, partIdx)
       const offset = new THREE.Vector3(bounds.center.x, bounds.min.y, bounds.center.z)
@@ -270,14 +334,19 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
 
       // 切口封口：部位是开口网格，不封的话侧面能看穿成空壳。封口面做成 mesh 的子对象，
       // 变换 / 可见性 / 透明度全都跟着 mesh 走，morph 权重也共享同一个数组。
+      // 封口面也蒙皮（皮肤权重照抄），摆姿势时跟着切口走，不会留在原地成「浮片」。
       const capTris = CAP.enabled ? capCuts(geo, partIdx, CAP) : null
       const capGeo = capTris ? buildCap(geo, capTris, CAP.lift) : null
       if (capGeo) {
-        const capMesh = new THREE.Mesh(capGeo, material)
+        const capMesh = new THREE.SkinnedMesh(capGeo, material)
         capMesh.morphTargetDictionary = mesh.morphTargetDictionary
         capMesh.morphTargetInfluences = mesh.morphTargetInfluences
         capMesh.castShadow = true
         capMesh.receiveShadow = true
+        if (skeleton) {
+          capMesh.bind(skeleton, IDENTITY_BIND)
+          capMesh.bindMode = THREE.DetachedBindMode
+        }
         // 拾取只认部位主网格，封口面不参与
         capMesh.raycast = () => {}
         mesh.add(capMesh)
@@ -576,6 +645,7 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const dict = slot.mesh.morphTargetDictionary ?? {}
       const influences = slot.mesh.morphTargetInfluences
       if (!influences) return
+      pose.jointsDirty = true
       for (const [name, index] of Object.entries(dict)) influences[index] = weights[name] ?? 0
       // 体积守恒：把形变后的体积算出来，用统一缩放补回去——滑杆只改形状，泥量始终就是那块泥。
       // 夸张通道（gen_split_*）不参与补偿：拆泥夸张本来就该改变显示体积，补进去就被抵消了。
@@ -657,6 +727,62 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       if (!any) return null
       return { center: box.getCenter(new THREE.Vector3()), radius: box.getSize(new THREE.Vector3()).length() / 2 }
     },
+    setPoseTarget(preset) {
+      const name = preset ?? 'stand'
+      // 已在终态或正在播向同一个目标：不重启（连点只播一遍）。
+      // 进场时 restorePose 已把 preset 设为当前姿势，点别的预设必然不同名。
+      if (pose.preset === name) return
+      ensureJoints()
+      pose.preset = name
+      pose.t = 0
+      pose.active = true
+      for (const bone of skelBones) {
+        const euler = preset === null ? undefined : presetBones(preset)[bone.name]
+        const target = pose.target.get(bone.name) ?? new THREE.Quaternion()
+        target.setFromEuler(new THREE.Euler((euler?.[0] ?? 0) * DEG2RAD, (euler?.[1] ?? 0) * DEG2RAD, (euler?.[2] ?? 0) * DEG2RAD))
+        pose.target.set(bone.name, target)
+        const from = pose.from.get(bone.name) ?? new THREE.Quaternion()
+        from.copy(pose.current.get(bone.name) ?? target)
+        pose.from.set(bone.name, from)
+      }
+      pose.seatFrom = pose.seat
+      pose.seatTo = poseSeatOf(name)
+    },
+    advancePose(dt) {
+      if (!pose.active) return false
+      pose.t = Math.min(1, pose.t + dt / (TRANSITION_MS / 1000))
+      const k = eased(pose.t)
+      for (const bone of skelBones) {
+        const cur = pose.current.get(bone.name) ?? new THREE.Quaternion()
+        cur.slerpQuaternions(pose.from.get(bone.name) ?? cur, pose.target.get(bone.name) ?? cur, k)
+        pose.current.set(bone.name, cur)
+        bone.quaternion.copy(pose.rest.get(bone.name) ?? cur).multiply(cur)
+      }
+      poseRoot?.updateMatrixWorld(true)
+      const seat = pose.seatFrom + (pose.seatTo - pose.seatFrom) * k
+      shiftFigureSeat(seat - pose.seat)
+      pose.seat = seat
+      if (pose.t >= 1) pose.active = false
+      return pose.active
+    },
+    restorePose(preset) {
+      const name = preset ?? 'stand'
+      ensureJoints()
+      pose.preset = name
+      pose.active = false
+      for (const bone of skelBones) {
+        const euler = preset === null ? undefined : presetBones(preset)[bone.name]
+        const local = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler((euler?.[0] ?? 0) * DEG2RAD, (euler?.[1] ?? 0) * DEG2RAD, (euler?.[2] ?? 0) * DEG2RAD),
+        )
+        pose.current.set(bone.name, local)
+        bone.quaternion.copy(pose.rest.get(bone.name) ?? local).multiply(local)
+      }
+      poseRoot?.updateMatrixWorld(true)
+      const seat = poseSeatOf(name)
+      shiftFigureSeat(seat - pose.seat)
+      pose.seat = seat
+    },
     dispose() {
       disposed = true
       for (const part of PARTS) {
@@ -674,8 +800,112 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
 
   // ─── 内部工具（闭包内共享 slots / split） ───
 
+  /** 顶点 v 的第 m 条 morph 通道权重：按顶点的归属部位读（渲染也这么读）。 */
+  function influenceAt(m: number, v: number): number {
+    const slot = slots[partOfVertex[v]]
+    if (!slot) return 0
+    return slot.mesh.morphTargetInfluences?.[m] ?? 0
+  }
+
+  /**
+   * 骨架跟随（M2）：morph 权重变过就按锚点圈重算关节位、刷新蒙皮逆矩阵——
+   * 姿势绕变形后的关节转，滑杆拉满部位不错位。应用姿势前调一次即可。
+   */
+  function ensureJoints(): void {
+    if (!pose.jointsDirty || !skeleton || !poseRoot) return
+    pose.jointsDirty = false
+    const positions = morphedJointPositions(slotGeometries(), anchors, influenceAt)
+    applyJointPositions(skelBones, positions)
+    poseRoot.updateMatrixWorld(true)
+    skeleton.calculateInverses()
+  }
+
+  /** 共享几何的任意一块（四块同 vertex 池）——只取 attributes，不渲染。 */
+  function slotGeometries(): THREE.BufferGeometry {
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (slot) return slot.geometry
+    }
+    throw new Error('部位网格还没建好，算不了关节')
+  }
+
+  /** 姿势带来的贴桌增量：整体垫高 / 放低，让姿势后的最低点回到留量高度。 */
+  function shiftFigureSeat(delta: number): void {
+    if (delta === 0) return
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (!slot) continue
+      slot.holder.position.y += delta
+    }
+  }
+
+  /**
+   * 某姿势下的贴桌增量（相对 assemble 终态 figure.seatEnd）。CPU 蒙皮四块的最低点
+   * 反推：坐 / 跪 / 盘腿的最低点是臀 / 膝 / 腿侧，不垫起来会陷进桌面。
+   * 每预设算一次缓存（不随帧重算）。
+   */
+  function poseSeatOf(name: PoseName): number {
+    if (name === 'stand') return 0
+    const cached = pose.seats.get(name)
+    if (cached !== undefined) return cached
+    if (!skeleton || !poseRoot) return 0
+    const locals = new Map<string, THREE.Quaternion>()
+    for (const [boneName, euler] of Object.entries(presetBones(name))) {
+      locals.set(
+        boneName,
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(euler[0] * DEG2RAD, euler[1] * DEG2RAD, euler[2] * DEG2RAD)),
+      )
+    }
+    const worlds = boneWorldsAt(skelBones, pose.rest, locals)
+    const inverses = skeleton.boneInverses
+    let bottom = Infinity
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (!slot) continue
+      const minY = skinnedMinYOf(slot.geometry, slot.index, worlds, inverses)
+      bottom = Math.min(bottom, figure.scale * (minY - figure.minY))
+    }
+    const seat = Number.isFinite(bottom) ? SEAT_CLEARANCE - bottom - figure.seatEnd : 0
+    pose.seats.set(name, seat)
+    return seat
+  }
+
+  /** CPU 蒙皮（目标姿势的骨矩阵 × 静止逆）后四块共享几何的最低点（模型空间）。 */
+  function skinnedMinYOf(
+    geo: THREE.BufferGeometry,
+    idx: ArrayLike<number>,
+    worlds: ReadonlyMap<string, THREE.Matrix4>,
+    inverses: readonly THREE.Matrix4[],
+  ): number {
+    const skinIndex = geo.attributes.skinIndex
+    const skinWeight = geo.attributes.skinWeight
+    const m = new THREE.Matrix4()
+    const p = new THREE.Vector3()
+    const transformed = new THREE.Vector3()
+    const skinned = new THREE.Vector3()
+    let minY = Infinity
+    for (let i = 0; i < idx.length; i++) {
+      const v = idx[i]
+      morphedVertex(geo, v, p, influenceAt)
+      skinned.set(0, 0, 0)
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeight.getComponent(v, k)
+        if (w <= 0) continue
+        const bi = skinIndex.getComponent(v, k)
+        m.multiplyMatrices(worlds.get(skelBones[bi].name) ?? inverses[bi], inverses[bi])
+        transformed.copy(p).applyMatrix4(m)
+        skinned.x += transformed.x * w
+        skinned.y += transformed.y * w
+        skinned.z += transformed.z * w
+      }
+      if (skinned.y < minY) minY = skinned.y
+    }
+    return minY
+  }
+
   /** 夸张权重四块 mesh 同值写入（缝口连续的前提），u 是淡入进度。 */
   function setSplitWeights(u: number): void {
+    pose.jointsDirty = true
     for (const part of PARTS) {
       const slot = slots[part]
       if (!slot) continue
@@ -982,6 +1212,30 @@ function buildCap(geo: THREE.BufferGeometry, tris: readonly number[], lift: numb
     return new THREE.BufferAttribute(deltas, 3)
   })
   cap.morphTargetsRelative = geo.morphTargetsRelative
+  // 皮肤权重照抄：封口面摆姿势时跟着切口走（蒙皮），不能留在静止位成浮片。
+  const skinIndex = geo.attributes.skinIndex
+  const skinWeight = geo.attributes.skinWeight
+  if (skinIndex && skinWeight) {
+    const src = skinIndex.array
+    const idxOut =
+      src instanceof Uint8Array
+        ? new Uint8Array(count * 4)
+        : src instanceof Uint16Array
+          ? new Uint16Array(count * 4)
+          : src instanceof Uint32Array
+            ? new Uint32Array(count * 4)
+            : new Float32Array(count * 4)
+    const wOut = new Float32Array(count * 4)
+    for (let i = 0; i < count; i++) {
+      const v = order[i]
+      for (let k = 0; k < 4; k++) {
+        idxOut[i * 4 + k] = skinIndex.getComponent(v, k)
+        wOut[i * 4 + k] = skinWeight.getComponent(v, k)
+      }
+    }
+    cap.setAttribute('skinIndex', new THREE.BufferAttribute(idxOut, 4))
+    cap.setAttribute('skinWeight', new THREE.BufferAttribute(wOut, 4))
+  }
   cap.computeVertexNormals()
   return cap
 }
