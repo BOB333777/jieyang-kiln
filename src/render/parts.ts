@@ -4,6 +4,7 @@ import { assetId } from '../assets/manifest'
 import shapeData from '../data/shape.json'
 import splitData from '../data/split.json'
 import type { Part, Split } from '../game/types'
+import { exaggerationFactors, figureScale } from '../sim/assemble'
 import { PARTS } from '../sim/split'
 import { poseOf, poseYaw } from '../sim/shape'
 import { chunkRadius, chunkVolume, createClayMaterial, SPLIT_ANIM, SPLIT_SECONDS } from './clay'
@@ -32,6 +33,22 @@ const BIRTH = shapeData.birth
 
 /** 出生动画时长（秒）：与拆泥同一个常量，倒放才是同一套节奏。 */
 export const BIRTH_SECONDS = SPLIT_SECONDS
+const FIGURE = shapeData.figure as { gain: number; seconds: number }
+
+/** 合体补帧时长（秒）：四块从工位飞到整身位。 */
+export const ASSEMBLE_SECONDS = FIGURE.seconds
+
+/** 拆泥夸张通道：部位 → morph 名。delta 按「尺度 2」生成，权重 = 夸张系数 e_p − 1。 */
+const SPLIT_MORPH: Record<Part, string> = {
+  head: 'gen_split_head',
+  body: 'gen_split_body',
+  arms: 'gen_split_arms',
+  legs: 'gen_split_legs',
+}
+const SPLIT_MORPH_NAMES = Object.values(SPLIT_MORPH)
+
+/** 整身朝向：和工位同一 yaw（正面朝摄像机），不躺平、不保留拖动。 */
+const FIGURE_QUAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), poseYaw() * THREE.MathUtils.DEG2RAD)
 const DISPLAY = BIRTH.display
 const FILL = BIRTH.fill
 const BLOB = BIRTH.blob
@@ -93,6 +110,17 @@ export interface PartRig {
   hidePart(part: Part): void
   /** 该部位在画面里的中心与半径（世界坐标）：镜头聚焦用 */
   frameOf(part: Part): { center: THREE.Vector3; radius: number; pitch: number } | null
+  /**
+   * 进入合体：抓下当前工位变换当补帧起点，算整身统一缩放、每个部位的夸张权重
+   * 与贴桌高度。幂等——重复调用只重抓起点。
+   */
+  enterFigure(): void
+  /** 合体补帧某帧，p ∈ [0,1]：0 = 四个工位，1 = 一尊整身；夸张权重随 p 淡入 */
+  assemble(p: number): void
+  /** 直接显示整身终态（读档重进 / 动画收尾） */
+  showFigure(): void
+  /** 整身包围盒的中心与半径（世界坐标）：镜头取景用 */
+  figureFrame(): { center: THREE.Vector3; radius: number } | null
   dispose(): void
 }
 
@@ -136,6 +164,10 @@ interface PartSlot {
   seatY: number
   /** 工位在桌面上的水平位置（出生动画的球从这里长出来） */
   readonly station: THREE.Vector2
+  /** 合体动画的起点（进入合体那一刻的工位变换） */
+  assembleFrom: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } | null
+  /** 整身位的底座：holder 原点相对整身中心的水平位置（y 由贴桌高度统一给） */
+  readonly figureBase: THREE.Vector2
 }
 
 /** 一个网格岛对应的势场与它的团数据。 */
@@ -163,6 +195,13 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   let split: Split = { ...DEFAULT_SPLIT }
   let disposed = false
   const ready = build()
+  /** 合体状态：整身统一缩放、每部位夸张权重（= e_p − 1）与贴桌高度（夸张前 / 后）。 */
+  const figure = {
+    scale: 1,
+    weights: { head: 0, body: 0, arms: 0, legs: 0 } as Record<Part, number>,
+    seatStart: 0,
+    seatEnd: 0,
+  }
 
   async function build(): Promise<void> {
     const gltf = await new GLTFLoader().loadAsync(assetId('body.clay').url)
@@ -186,7 +225,8 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
     const names = morphNames(src)
     const bones = bonePositions(src, boneNames)
     const generated = generateMorphs(geo, partOfVertex, bones, boneNames)
-    for (const g of generated) {
+    const splitMorphs = generateSplitMorphs(geo, bones, boneNames)
+    for (const g of [...generated, ...splitMorphs]) {
       geo.morphAttributes.position.push(new THREE.BufferAttribute(g.delta, 3))
       names.push(g.name)
     }
@@ -270,7 +310,29 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
         focusPitch: (poseOf(part).focusPitch * Math.PI) / 180,
         seatY: 0,
         station: new THREE.Vector2(STATIONS[part][0], STATIONS[part][1]),
+        assembleFrom: null,
+        figureBase: new THREE.Vector2(),
       }
+    }
+
+    // 整身底座：holder 原点相对整身中心的水平位置。整身中心取四块包围盒的并集中心——
+    // 身体在模型空间里 z ≈ 0.87（前后中点不在原点），不平移会站到桌外。
+    const whole = new THREE.Box3()
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (slot) whole.union(new THREE.Box3(slot.bounds.min, slot.bounds.max))
+    }
+    const wholeCenter = whole.getCenter(new THREE.Vector3())
+    const yaw = poseYaw() * THREE.MathUtils.DEG2RAD
+    const cos = Math.cos(yaw)
+    const sin = Math.sin(yaw)
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (!slot) continue
+      const dx = slot.bounds.center.x - wholeCenter.x
+      const dz = slot.bounds.center.z - wholeCenter.z
+      // R_yaw × (dx, 0, dz) 的水平分量
+      slot.figureBase.set(dx * cos + dz * sin, -dx * sin + dz * cos)
     }
 
     layout()
@@ -511,11 +573,83 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const influences = slot.mesh.morphTargetInfluences
       if (!influences) return
       for (const [name, index] of Object.entries(dict)) influences[index] = weights[name] ?? 0
-      // 体积守恒：把形变后的体积算出来，用统一缩放补回去——滑杆只改形状，泥量始终就是那块泥
-      const now = volumeOf(slot.geometry, slot.index, influences, slot.pivot)
+      // 体积守恒：把形变后的体积算出来，用统一缩放补回去——滑杆只改形状，泥量始终就是那块泥。
+      // 夸张通道（gen_split_*）不参与补偿：拆泥夸张本来就该改变显示体积，补进去就被抵消了。
+      const comp = influences.slice()
+      for (const name of SPLIT_MORPH_NAMES) {
+        const index = dict[name]
+        if (index !== undefined) comp[index] = 0
+      }
+      const now = volumeOf(slot.geometry, slot.index, comp, slot.pivot)
       const ratio = now > 1e-12 ? Math.cbrt(slot.volume / now) : 1
       slot.morphScale = Math.min(Math.max(ratio, 0.6), 1.6)
       slot.holder.scale.setScalar(slot.displayScale * slot.morphScale)
+    },
+    enterFigure() {
+      const volumes = {} as Record<Part, number>
+      let total = 0
+      for (const part of PARTS) {
+        const v = slots[part]?.volume ?? 0
+        volumes[part] = v
+        total += v
+      }
+      figure.scale = figureScale(chunkVolume(1), total, FIGURE.gain)
+      const exag = exaggerationFactors(split, volumes)
+      for (const part of PARTS) figure.weights[part] = exag[part] - 1
+      for (const part of PARTS) {
+        const slot = slots[part]
+        if (!slot) continue
+        slot.assembleFrom = {
+          pos: slot.holder.position.clone(),
+          quat: slot.holder.quaternion.clone(),
+          scale: slot.holder.scale.x,
+        }
+      }
+      // 贴桌高度按「夸张权重 0 / 全量」各算一次：补帧中夸张淡入，最低点跟着走，脚不悬空也不陷桌
+      setSplitWeights(0)
+      figure.seatStart = figureSeatY()
+      setSplitWeights(1)
+      figure.seatEnd = figureSeatY()
+      setSplitWeights(0)
+    },
+    assemble(p) {
+      const t = clamp01(p)
+      const k = eased(t)
+      setSplitWeights(t)
+      const seat = figure.seatStart + (figure.seatEnd - figure.seatStart) * k
+      for (const part of PARTS) {
+        const slot = slots[part]
+        if (!slot) continue
+        const from = slot.assembleFrom ?? {
+          pos: slot.holder.position.clone(),
+          quat: slot.holder.quaternion.clone(),
+          scale: slot.holder.scale.x,
+        }
+        slot.holder.position.set(
+          from.pos.x + (slot.figureBase.x - from.pos.x) * k,
+          from.pos.y + (slot.offset.y + seat - from.pos.y) * k,
+          from.pos.z + (slot.figureBase.y - from.pos.z) * k,
+        )
+        slot.holder.quaternion.slerpQuaternions(from.quat, FIGURE_QUAT, k)
+        const toScale = figure.scale * slot.morphScale
+        slot.holder.scale.setScalar(from.scale + (toScale - from.scale) * k)
+      }
+    },
+    showFigure() {
+      this.assemble(1)
+    },
+    figureFrame() {
+      group.updateMatrixWorld(true)
+      const box = new THREE.Box3()
+      let any = false
+      for (const part of PARTS) {
+        const slot = slots[part]
+        if (!slot || !slot.mesh.visible) continue
+        box.union(boxOf(slot))
+        any = true
+      }
+      if (!any) return null
+      return { center: box.getCenter(new THREE.Vector3()), radius: box.getSize(new THREE.Vector3()).length() / 2 }
     },
     dispose() {
       disposed = true
@@ -533,6 +667,35 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   return rig
 
   // ─── 内部工具（闭包内共享 slots / split） ───
+
+  /** 夸张权重四块 mesh 同值写入（缝口连续的前提），u 是淡入进度。 */
+  function setSplitWeights(u: number): void {
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (!slot) continue
+      const dict = slot.mesh.morphTargetDictionary ?? {}
+      const influences = slot.mesh.morphTargetInfluences
+      if (!influences) continue
+      for (const p of PARTS) {
+        const index = dict[SPLIT_MORPH[p]]
+        if (index !== undefined) influences[index] = figure.weights[p] * u
+      }
+    }
+  }
+
+  /** 整身贴桌高度：四块都按当前 morph（滑杆 + 夸张）算最低点，统一垫到留量高度。 */
+  function figureSeatY(): number {
+    let bottom = Infinity
+    for (const part of PARTS) {
+      const slot = slots[part]
+      if (!slot) continue
+      const minY = minYOf(slot.geometry, slot.index, slot.mesh.morphTargetInfluences ?? [])
+      // 世界 y = 部位底面（offset.y）+ S ×（形变后最低点 − 底面）+ seat
+      bottom = Math.min(bottom, slot.offset.y + figure.scale * (minY - slot.offset.y))
+    }
+    if (!Number.isFinite(bottom)) return 0
+    return SEAT_CLEARANCE - bottom
+  }
 
   function fade(slot: PartSlot, alpha: number): void {
     const mat = slot.material
@@ -900,6 +1063,31 @@ function volumeOf(
   return Math.abs(sum)
 }
 
+/**
+ * 部位形变后的最低点（模型空间）。和 volumeOf 同一套读法（morph delta 归一化、
+ * 相对 / 绝对目标）。整身贴桌用它：包围盒是中性形变前的，滑杆拉高拉低后
+ * 还拿包围盒算会让脚陷进桌面或悬空。
+ */
+function minYOf(geo: THREE.BufferGeometry, idx: ArrayLike<number>, influences: ArrayLike<number>): number {
+  const pos = geo.attributes.position
+  const morphs = geo.morphAttributes.position ?? []
+  const relative = geo.morphTargetsRelative
+  let minY = Infinity
+  for (let i = 0; i < idx.length; i++) {
+    const v = idx[i]
+    let y = pos.getY(v)
+    for (let m = 0; m < morphs.length; m++) {
+      const rawWeight = influences[m] ?? 0
+      if (!rawWeight) continue
+      const w = rawWeight * morphScaleOf(morphs[m])
+      const arr = morphs[m].array
+      y += relative ? arr[v * 3 + 1] * w : (arr[v * 3 + 1] - pos.getY(v)) * w
+    }
+    if (y < minY) minY = y
+  }
+  return minY
+}
+
 function morphNames(mesh: THREE.SkinnedMesh): string[] {
   const dict = mesh.morphTargetDictionary
   if (dict) {
@@ -958,21 +1146,10 @@ function generateMorphs(
   boneNames: readonly string[],
 ): GeneratedMorph[] {
   const pos = geo.attributes.position
-  const skinIndex = geo.attributes.skinIndex
-  const skinWeight = geo.attributes.skinWeight
   const normal = geo.attributes.normal
   const count = pos.count
 
-  const weightWhere = (v: number, pred: (name: string) => boolean): number => {
-    let sum = 0
-    for (let k = 0; k < 4; k++) {
-      const w = skinWeight.getComponent(v, k)
-      if (w <= 0) continue
-      const name = boneNames[skinIndex.getComponent(v, k)] ?? ''
-      if (pred(name)) sum += w
-    }
-    return Math.min(1, sum)
-  }
+  const weightWhere = (v: number, pred: (name: string) => boolean): number => boneWeightAt(geo, boneNames, v, pred)
 
   const p = new THREE.Vector3()
   /** 同名通道合并（左右手共用 gen_hand_size 之类），最后再落成数组 */
@@ -1119,6 +1296,103 @@ function generateMorphs(
 
   // 没被上面覆盖到的生成式通道（数据表新增时）补一条零 delta，避免权重指向不存在的 target
   for (const name of wanted) {
+    if (!merged.has(name)) merged.set(name, new Float32Array(count * 3))
+  }
+  return [...merged].map(([name, delta]) => ({ name, delta }))
+}
+
+/** 顶点 v 在满足 pred 的骨骼上的权重和（夹到 ≤ 1）。 */
+function boneWeightAt(geo: THREE.BufferGeometry, boneNames: readonly string[], v: number, pred: (name: string) => boolean): number {
+  const skinIndex = geo.attributes.skinIndex
+  const skinWeight = geo.attributes.skinWeight
+  let sum = 0
+  for (let k = 0; k < 4; k++) {
+    const w = skinWeight.getComponent(v, k)
+    if (w <= 0) continue
+    const name = boneNames[skinIndex.getComponent(v, k)] ?? ''
+    if (pred(name)) sum += w
+  }
+  return Math.min(1, sum)
+}
+
+/**
+ * 拆泥夸张的生成式 morph（#27 合体）：部位绕「与躯干相接的关节」整块缩放。
+ * delta 按尺度 2 生成（位移 = 顶点 − 枢轴），渲染层权重 = 夸张系数 e_p − 1（可负 = 缩小）。
+ * 位移按骨骼权重衰减，缝口上的顶点两块部位都引用、morph 值一致——四块拼回整身时
+ * 缝口必然连续（刚性缩放各绕各的中心做不到这一点）。
+ */
+function generateSplitMorphs(
+  geo: THREE.BufferGeometry,
+  bones: BonePositions,
+  boneNames: readonly string[],
+): GeneratedMorph[] {
+  const pos = geo.attributes.position
+  const count = pos.count
+
+  const merged = new Map<string, Float32Array>()
+  const p = new THREE.Vector3()
+  function add(name: string, fn: (v: number, x: number, y: number, z: number) => THREE.Vector3 | null): void {
+    let delta = merged.get(name)
+    if (!delta) {
+      delta = new Float32Array(count * 3)
+      merged.set(name, delta)
+    }
+    for (let v = 0; v < count; v++) {
+      p.fromBufferAttribute(pos, v)
+      const d = fn(v, p.x, p.y, p.z)
+      if (!d) continue
+      delta[v * 3] += d.x
+      delta[v * 3 + 1] += d.y
+      delta[v * 3 + 2] += d.z
+    }
+  }
+
+  // 头：枢轴在颈骨——头与身的缝就在颈上，头放大不会把脖子拉离身体
+  const neck = bones.get('neck_01') ?? bones.get('head')
+  if (neck) {
+    const pivot = neck.clone()
+    add(SPLIT_MORPH.head, (v, x, y, z) => {
+      const w = boneWeightAt(geo, boneNames, v, (n) => n === 'head' || n === 'neck_01')
+      if (w <= 0) return null
+      return new THREE.Vector3(x - pivot.x, y - pivot.y, z - pivot.z).multiplyScalar(w)
+    })
+  }
+
+  // 身：枢轴在骨盆——躯干放大从胯往上长，髋 / 肩的缝只被推开一点点
+  const pelvis = bones.get('pelvis')
+  if (pelvis) {
+    const pivot = pelvis.clone()
+    add(SPLIT_MORPH.body, (v, x, y, z) => {
+      const w = boneWeightAt(geo, boneNames, v, (n) => n === 'pelvis' || n === 'Root' || n.startsWith('spine_') || n.startsWith('clavicle_'))
+      if (w <= 0) return null
+      return new THREE.Vector3(x - pivot.x, y - pivot.y, z - pivot.z).multiplyScalar(w)
+    })
+  }
+
+  // 臂 / 腿：左右各以肩 / 髋为枢轴，各自动各自的权重区（和 gen_arm_length 同一套划分）
+  for (const side of ['l', 'r'] as const) {
+    const shoulder = bones.getSide('upperarm', side)
+    if (shoulder) {
+      const pivot = shoulder.clone()
+      add(SPLIT_MORPH.arms, (v, x, y, z) => {
+        const w = boneWeightAt(geo, boneNames, v, (n) => isArmBone(n) && sideOf(n) === side)
+        if (w <= 0) return null
+        return new THREE.Vector3(x - pivot.x, y - pivot.y, z - pivot.z).multiplyScalar(w)
+      })
+    }
+    const hip = bones.getSide('thigh', side)
+    if (hip) {
+      const pivot = hip.clone()
+      add(SPLIT_MORPH.legs, (v, x, y, z) => {
+        const w = boneWeightAt(geo, boneNames, v, (n) => isLegBone(n) && sideOf(n) === side)
+        if (w <= 0) return null
+        return new THREE.Vector3(x - pivot.x, y - pivot.y, z - pivot.z).multiplyScalar(w)
+      })
+    }
+  }
+
+  // 骨骼缺了（资产换过骨架）就补零 delta：权重指向的 target 必须存在
+  for (const name of SPLIT_MORPH_NAMES) {
     if (!merged.has(name)) merged.set(name, new Float32Array(count * 3))
   }
   return [...merged].map(([name, delta]) => ({ name, delta }))
