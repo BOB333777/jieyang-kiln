@@ -5,6 +5,7 @@ import { defaultSplit } from '../sim/split'
 import { SHAPE_CENTER, SHAPE_PARTS, shapeSliders } from '../sim/shape'
 import { wearOutfit } from '../sim/outfit'
 import { markDried } from '../sim/dry'
+import { setPose } from '../sim/pose'
 import { loadSession, writeSession, type StorageLike } from './storage'
 
 function memoryStorage(initial?: Record<string, string>): StorageLike & { dump: Record<string, string> } {
@@ -94,6 +95,44 @@ describe('存档：衣服与阴干（M5 可选字段）', () => {
     const back = loadSession(store)
     expect(back.session?.s4_outfit).toBeUndefined()
     expect(back.session).toEqual(s)
+  })
+})
+
+describe('存档：姿势（s3_pose 可选字段）', () => {
+  it('选姿势后写读往返，字段逐字相同', () => {
+    const store = memoryStorage()
+    const s = setPose(newSession('run-pose', defaultSplit()), 'sit')
+    expect(writeSession(s, store)).toBe(true)
+    const back = loadSession(store)
+    expect(back.session).toEqual(s)
+    expect(back.session?.s3_pose).toEqual({ preset: 'sit' })
+  })
+
+  it('旧存档（拆泥阶段存的，没有 s3_pose）照样能读，不算坏档', () => {
+    const KEY = 'jieyang.taosu.save'
+    const store = memoryStorage({ [KEY]: JSON.stringify({ schemaVersion: 2, id: 'old', s1_confirmed: false, s1_split: defaultSplit() }) })
+    const back = loadSession(store)
+    expect(back.session).not.toBeNull()
+    expect(back.discarded).toBe(false)
+    expect(back.session?.s3_pose).toBeUndefined()
+  })
+
+  it('preset 不在五个预设里 → 只丢姿势字段，整局保留', () => {
+    const KEY = 'jieyang.taosu.save'
+    const raw = { schemaVersion: 2, id: 'x', s1_confirmed: true, s1_split: defaultSplit(), s3_pose: { preset: 'flying' } }
+    const back = loadSession(memoryStorage({ [KEY]: JSON.stringify(raw) }))
+    expect(back.session).not.toBeNull()
+    expect(back.discarded).toBe(false)
+    expect(back.session?.s3_pose).toBeUndefined()
+    expect(back.session?.s1_confirmed).toBe(true)
+  })
+
+  it('s3_pose 形状不对（没有 preset）→ 只丢姿势字段', () => {
+    const KEY = 'jieyang.taosu.save'
+    const raw = { schemaVersion: 2, id: 'x', s1_confirmed: false, s1_split: defaultSplit(), s3_pose: { key: 'sit' } }
+    const back = loadSession(memoryStorage({ [KEY]: JSON.stringify(raw) }))
+    expect(back.session).not.toBeNull()
+    expect(back.session?.s3_pose).toBeUndefined()
   })
 })
 

@@ -3,6 +3,7 @@ import { isValidSplit } from '../sim/split'
 import { SHAPE_PARTS, clampShapeValue, shapeSliders } from '../sim/shape'
 import { decodeGlaze, encodeGlaze } from './glazeCodec'
 import { isValidOutfitId } from '../sim/outfit'
+import { isValidPoseName } from '../sim/pose'
 
 const KEY = 'jieyang.taosu.save'
 
@@ -85,6 +86,9 @@ function sanitize(raw: unknown): GameSession | null {
     // s2_shape 是后来加的阶段：旧存档没有它就补默认，不算坏档。有它则逐项修复（夹取 / 补中性）。
     s2_shape: sanitizeShape(d.s2_shape),
   }
+  // ③ 姿势是可选字段：旧档没有它 = 静止位，不算坏档；preset 不在五个预设里 → 只丢姿势，保留整局。
+  const posePreset = (d.s3_pose as Record<string, unknown> | undefined)?.preset
+  if (isValidPoseName(posePreset)) session.s3_pose = { preset: posePreset }
   // ④ 衣服是可选字段：旧档（拆泥阶段存的）没有它，不算坏档。id 不在数据表里 → 只丢衣服，保留整局。
   const outfit = d.s4_outfit
   if (outfit != null) {

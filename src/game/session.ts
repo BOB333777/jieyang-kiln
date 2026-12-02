@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { newSession, type GameSession, type Part } from './types'
 import { defaultSplit } from '../sim/split'
 import { clampShapeValue, defaultShapeState } from '../sim/shape'
+import { setPose as setSessionPose, type PoseName } from '../sim/pose'
 import { loadSession, writeSession } from '../persist/storage'
 
 interface Snap {
@@ -92,6 +93,13 @@ export const store = {
     const shape = s.session.s2_shape
     if (shape.animated[part]) return
     commit({ ...s.session, s2_shape: { ...shape, animated: { ...shape.animated, [part]: true } } })
+  },
+  /** ③ 选姿势：点击即落盘（姿势是数据，1 秒补帧是表现）。重复选同一预设不改数据。 */
+  setPose(name: PoseName): void {
+    const s = boot()
+    const next = setSessionPose(s.session, name)
+    if (next === s.session) return
+    commit(next)
   },
   /** 落盘当前内存态（页面隐藏时调用） */
   flush(): boolean {

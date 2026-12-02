@@ -209,3 +209,36 @@ describe('会话：② 捏（形态滑杆 + 出生动画）', () => {
     expect(store.get().canSave).toBe(false)
   })
 })
+
+describe('会话：③ 姿势（s3_pose）', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('选姿势立即落盘，重载后读回来', async () => {
+    installStorage()
+    const a = await freshModule()
+    a.store.setPose('sit')
+    expect(a.store.get().session.s3_pose).toEqual({ preset: 'sit' })
+
+    const b = await freshModule()
+    expect(b.store.get().session.s3_pose).toEqual({ preset: 'sit' })
+  })
+
+  it('重复选同一预设：幂等，不重复写档', async () => {
+    const map = installStorage()
+    const a = await freshModule()
+    a.store.setPose('lean')
+    const after = map.get('jieyang.taosu.save')
+    a.store.setPose('lean')
+    expect(map.get('jieyang.taosu.save')).toBe(after)
+  })
+
+  it('写档失败时选姿势仍推进内存态，不抛错', async () => {
+    installStorage({ failWrite: true })
+    const { store } = await freshModule()
+    expect(() => store.setPose('kneel')).not.toThrow()
+    expect(store.get().session.s3_pose).toEqual({ preset: 'kneel' })
+    expect(store.get().canSave).toBe(false)
+  })
+})

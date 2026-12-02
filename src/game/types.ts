@@ -1,4 +1,5 @@
 import { defaultShapeState } from '../sim/shape'
+import type { PoseName } from '../sim/pose'
 
 /** 一局的状态。纯数据，不含 mesh；mesh 由数据 + 资产在运行时生成（设计文档 §3）。 */
 export type Part = 'head' | 'body' | 'arms' | 'legs'
@@ -32,6 +33,8 @@ export interface GameSession {
   s1_confirmed: boolean
   s1_split: Split
   s2_shape: ShapeState
+  /** ③ 姿势。undefined = 还没选过（静止位 = stand），旧档没有它不算坏档。 */
+  s3_pose?: { preset: PoseName }
   /** ④ 衣服。undefined = 还没穿过（拆泥阶段的存档就是这种，读档不算坏档）。0 不落盘：脱掉即移除字段。 */
   s4_outfit?: { id: number }
   /** ⑤ 阴干。undefined / false = 还没阴干；true 是单向门，不可逆。 */
