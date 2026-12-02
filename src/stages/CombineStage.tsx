@@ -72,6 +72,9 @@ export function CombineStage({ onBack }: { onBack: () => void }) {
         runningRef.current = false
         phaseRef.current = 'done'
         setPhase('done')
+        // 拼好了：镜头凑近看整身（合体前是总览，看四块飞过来）
+        const frame = parts.figureFrame()
+        if (frame) studio.focusOn(frame.center, frame.radius, 0.2)
       }
     }
 

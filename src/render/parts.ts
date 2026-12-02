@@ -195,12 +195,14 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   let split: Split = { ...DEFAULT_SPLIT }
   let disposed = false
   const ready = build()
-  /** 合体状态：整身统一缩放、每部位夸张权重（= e_p − 1）与贴桌高度（夸张前 / 后）。 */
+  /** 合体状态：整身统一缩放、每部位夸张权重（= e_p − 1）、贴桌高度（夸张前 / 后）与整身锚点。 */
   const figure = {
     scale: 1,
     weights: { head: 0, body: 0, arms: 0, legs: 0 } as Record<Part, number>,
     seatStart: 0,
     seatEnd: 0,
+    /** 整身锚点：四块包围盒并集的底面（模型空间）。不贴地的部位（头）的 holder 高度 = 底面高出整身底面的量 × S */
+    minY: 0,
   }
 
   async function build(): Promise<void> {
@@ -315,14 +317,16 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       }
     }
 
-    // 整身底座：holder 原点相对整身中心的水平位置。整身中心取四块包围盒的并集中心——
+    // 整身底座：holder 原点相对整身中心（四块包围盒的并集）的水平位置。
     // 身体在模型空间里 z ≈ 0.87（前后中点不在原点），不平移会站到桌外。
+    // 整身底面（并集 min.y ≈ 脚底）同时是纵向锚点：不贴地的部位按「底面高出脚底 × S」垫高。
     const whole = new THREE.Box3()
     for (const part of PARTS) {
       const slot = slots[part]
       if (slot) whole.union(new THREE.Box3(slot.bounds.min, slot.bounds.max))
     }
     const wholeCenter = whole.getCenter(new THREE.Vector3())
+    figure.minY = whole.min.y
     const yaw = poseYaw() * THREE.MathUtils.DEG2RAD
     const cos = Math.cos(yaw)
     const sin = Math.sin(yaw)
@@ -625,10 +629,12 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
           quat: slot.holder.quaternion.clone(),
           scale: slot.holder.scale.x,
         }
+        // 整身位的 holder 原点在 rig 空间（桌面为原点）：模型空间的偏移由 mesh.position（−offset）
+        // 吃进 holder 缩放里——holder 只摆「部位底面中心该在的位置」（水平 × S；纵向 = 底面高出脚底 × S + 贴桌高度）。
         slot.holder.position.set(
-          from.pos.x + (slot.figureBase.x - from.pos.x) * k,
-          from.pos.y + (slot.offset.y + seat - from.pos.y) * k,
-          from.pos.z + (slot.figureBase.y - from.pos.z) * k,
+          from.pos.x + (figure.scale * slot.figureBase.x - from.pos.x) * k,
+          from.pos.y + (seat + figure.scale * (slot.offset.y - figure.minY) - from.pos.y) * k,
+          from.pos.z + (figure.scale * slot.figureBase.y - from.pos.z) * k,
         )
         slot.holder.quaternion.slerpQuaternions(from.quat, FIGURE_QUAT, k)
         const toScale = figure.scale * slot.morphScale
@@ -690,8 +696,8 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const slot = slots[part]
       if (!slot) continue
       const minY = minYOf(slot.geometry, slot.index, slot.mesh.morphTargetInfluences ?? [])
-      // 世界 y = 部位底面（offset.y）+ S ×（形变后最低点 − 底面）+ seat
-      bottom = Math.min(bottom, slot.offset.y + figure.scale * (minY - slot.offset.y))
+      // 世界 y = seat + S ×（形变后最低点 − 整身底面）；部位底面中心就是 holder 原点
+      bottom = Math.min(bottom, figure.scale * (minY - figure.minY))
     }
     if (!Number.isFinite(bottom)) return 0
     return SEAT_CLEARANCE - bottom
