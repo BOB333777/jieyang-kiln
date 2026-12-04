@@ -44,6 +44,10 @@ export function OutfitStage({ onBack }: { onBack: () => void }) {
         }
         // 整身就位、姿势到终态之后才挂衣服：衣服的挂点是 body 主网格
         parts.enterFigure()
+        // 先回静止位再合体：上一阶段留下的姿势与贴桌补偿要清掉。showFigure() 会把挂点摆回
+        // 「站位 + 合体贴桌高度」，若此时 pose.seat 还停在上一阶段的姿势上，restorePose() 的
+        // 增量会算成 0，人就被架在半空（或者陷进桌面）
+        parts.restorePose(null)
         parts.showFigure()
         parts.restorePose(poseOf(s))
 
