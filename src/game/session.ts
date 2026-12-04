@@ -3,7 +3,7 @@ import { newSession, type GameSession, type Part } from './types'
 import { defaultSplit } from '../sim/split'
 import { clampShapeValue, defaultShapeState } from '../sim/shape'
 import { setPose as setSessionPose, type PoseName } from '../sim/pose'
-import { wearOutfit, wornOutfit } from '../sim/outfit'
+import { undressAll, wearPiece, type OutfitSlotKey } from '../sim/outfit'
 import { loadSession, writeSession } from '../persist/storage'
 
 interface Snap {
@@ -106,10 +106,25 @@ export const store = {
    * ④ 换衣服：点击即落盘。换穿别的件 = 覆盖（不叠穿），点「不穿」= 脱掉、字段移除。
    * 穿的还是当前这件 → 不动数据，避免每点一次写一次盘。
    */
-  setOutfit(id: number): void {
+  /** 换某个槽位的件（'none' = 这个槽位不穿）。连点同一件不反复写盘。 */
+  setOutfitSlot(slot: OutfitSlotKey, key: string): void {
     const s = boot()
-    if (wornOutfit(s.session) === id) return
-    commit(wearOutfit(s.session, id))
+    const before = s.session.s4_outfit
+    const picked = wearPiece(before, slot, key)
+    const after = Object.keys(picked).length ? picked : undefined
+    if (JSON.stringify(before ?? null) === JSON.stringify(after ?? null)) return
+    commit({ ...s.session, s4_outfit: after })
+  },
+  /** 全脱：五槽都写 'none'，读档后仍是裸身。 */
+  clearOutfit(): void {
+    const s = boot()
+    commit({ ...s.session, s4_outfit: undressAll() })
+  },
+  /** 恢复默认搭配：移除字段，读档时按 defaults 全身穿齐。 */
+  resetOutfit(): void {
+    const s = boot()
+    if (!s.session.s4_outfit) return
+    commit({ ...s.session, s4_outfit: undefined })
   },
   /** 落盘当前内存态（页面隐藏时调用） */
   flush(): boolean {

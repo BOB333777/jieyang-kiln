@@ -3,7 +3,7 @@ import { newSession, type GameSession } from '../game/types'
 import { createLayer, paintDab } from '../sim/glaze'
 import { defaultSplit } from '../sim/split'
 import { SHAPE_CENTER, SHAPE_PARTS, shapeSliders } from '../sim/shape'
-import { wearOutfit } from '../sim/outfit'
+import { wearPiece } from '../sim/outfit'
 import { markDried } from '../sim/dry'
 import { setPose } from '../sim/pose'
 import { loadSession, writeSession, type StorageLike } from './storage'
@@ -44,11 +44,11 @@ describe('存档：每阶段保存 → 重载 → 数据逐字相同', () => {
 describe('存档：衣服与阴干（M5 可选字段）', () => {
   it('穿衣服 + 阴干后写读往返，两个字段逐字相同', () => {
     const store = memoryStorage()
-    const s = markDried(wearOutfit(newSession('run-3', defaultSplit()), 3))
+    const s = markDried({ ...newSession('run-3', defaultSplit()), s4_outfit: wearPiece(undefined, 'top', 'shirt') })
     expect(writeSession(s, store)).toBe(true)
     const back = loadSession(store)
     expect(back.session).toEqual(s)
-    expect(back.session?.s4_outfit).toEqual({ id: 3 })
+    expect(back.session?.s4_outfit).toEqual({ top: 'shirt' })
     expect(back.session?.s5_dried).toBe(true)
   })
 
@@ -62,9 +62,9 @@ describe('存档：衣服与阴干（M5 可选字段）', () => {
     expect(back.session?.s5_dried).toBeUndefined()
   })
 
-  it('衣服 id 不在数据表里 → 只丢衣服字段，整局保留', () => {
+  it('衣服的件不在数据表里 → 只丢那个槽位，整局保留', () => {
     const KEY = 'jieyang.taosu.save'
-    const raw = { schemaVersion: 2, id: 'x', s1_confirmed: true, s1_split: defaultSplit(), s4_outfit: { id: 99 } }
+    const raw = { schemaVersion: 2, id: 'x', s1_confirmed: true, s1_split: defaultSplit(), s4_outfit: { top: 'nope' } }
     const back = loadSession(memoryStorage({ [KEY]: JSON.stringify(raw) }))
     expect(back.session).not.toBeNull()
     expect(back.discarded).toBe(false)
@@ -72,7 +72,7 @@ describe('存档：衣服与阴干（M5 可选字段）', () => {
     expect(back.session?.s1_confirmed).toBe(true)
   })
 
-  it('s4_outfit 形状不对（没有 id）→ 只丢衣服字段', () => {
+  it('s4_outfit 形状不对（没有槽位）→ 只丢衣服字段', () => {
     const KEY = 'jieyang.taosu.save'
     const raw = { schemaVersion: 2, id: 'x', s1_confirmed: false, s1_split: defaultSplit(), s4_outfit: { key: 'tshirt' } }
     const back = loadSession(memoryStorage({ [KEY]: JSON.stringify(raw) }))
@@ -87,9 +87,9 @@ describe('存档：衣服与阴干（M5 可选字段）', () => {
     expect(back.session).not.toBeNull()
   })
 
-  it('脱掉衣服（无 s4 字段）的档重载后仍是脱掉状态', () => {
+  it('没存过衣服（无 s4 字段）的档重载后还是没存过', () => {
     const store = memoryStorage()
-    const s = wearOutfit(wearOutfit(newSession('run-4', defaultSplit()), 1), 0)
+    const s = newSession('run-4', defaultSplit())
     expect(s.s4_outfit).toBeUndefined()
     writeSession(s, store)
     const back = loadSession(store)

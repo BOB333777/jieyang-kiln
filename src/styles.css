@@ -421,3 +421,105 @@ button:disabled {
     max-height: 34vh;
   }
 }
+
+/* ─── ④ 换装抽屉：按槽位分区，像芭比娃娃一样逐项挑 ─── */
+
+.stage-with-drawer .outfit-drawer {
+  position: fixed;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  width: 248px;
+  max-height: calc(100vh - 110px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.drawer-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+}
+
+.outfit-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outfit-tabs button,
+.outfit-options button {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  color: var(--ink);
+}
+
+.outfit-tabs button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.outfit-tabs button.is-active,
+.outfit-options button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fbf6ee;
+}
+
+.outfit-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.outfit-options button {
+  min-height: 40px;
+  padding: 6px 4px;
+  font-size: 12px;
+}
+
+.outfit-options button.is-bare {
+  border-style: dashed;
+}
+
+.outfit-options button.is-bare.is-active {
+  background: transparent;
+  border-color: var(--stroke);
+  color: var(--ink-dim);
+}
+
+.drawer-footer {
+  display: flex;
+  gap: 8px;
+}
+
+.drawer-footer button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .stage-with-drawer .outfit-drawer {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 42vh;
+    transform: none;
+  }
+}

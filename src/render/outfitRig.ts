@@ -1,30 +1,34 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { assetId } from '../assets/manifest'
+import { assetId, type AssetId } from '../assets/manifest'
 import type { PartRig } from './parts'
-import { OUTFIT_NONE, OUTFITS, outfitById } from '../sim/outfit'
+import { createClayMaterial } from './clay'
+import { OUTFIT_PIECES, visiblePieces, type OutfitSlots } from '../sim/outfit'
 
 /**
- * ④ 衣服（设计文档 §2.4、issue #29）：社区现成的 CC0 衣服，套在合体后的整身上。
+ * ④ 衣服 / 发型（设计文档 §2.4、issue #29）：社区现成的 CC0 蒙皮网格，套在合体后的整身上。
  *
- * 为什么不自己造衣面：这些 GLB 本来就是 MakeHuman 骨架上的蒙皮网格，骨骼与人物逐一同名、
- * 顶点在同一模型空间。挂到人物身上、绑同一个骨架，姿势与滑杆自然跟着走，不需要裁剪、
- * 不需要单独一套 UV，也不会出现「布边被身体断面啃掉」这种事。
+ * 按槽位组件化：hair / top / bottom / shoes / outerwear 各选一件，一起显示。
+ * 资产本身是 MakeHuman 骨架上的蒙皮网格，骨骼与人物逐一同名（53 根）、顶点在同一模型空间，
+ * 所以直接 bind 同一 Skeleton（恒等 bindMatrix + DetachedBindMode），姿势与滑杆自然跟随。
  *
- * 两件必须自己做的事：
- * ① 挂点。衣服挂成 body 主网格的子对象：body 的 matrixWorld 里已经含了整身位置、
- *    统一缩放与「部位体积补偿」的缩放，衣服吃同一份，才不会跟身体错位。
- * ② 形变通道。人物滑杆大量走运行时生成的 gen_*（躯干轴向伸缩、手臂加长……），
- *    现成衣服的 GLB 里没有这批 delta。不补的话拉长手臂，袖子留在原地。这里对衣服
- *    几何跑同一套生成器（parts.generatedMorphsFor），按名字补齐人物的整张表。
+ * 三件必须自己做的事：
+ * ① 挂点。挂成 body 主网格的子对象：body 的 matrixWorld 已含整身位置、统一缩放与体积补偿，
+ *    衣服吃同一份才不会跟身体错位。
+ * ② 形变通道。人物滑杆大量走运行时生成的 gen_*（躯干伸缩、手臂加长……），现成 GLB 里没有。
+ *    对几何跑同一套生成器（parts.generatedMorphsFor），按人物名字顺序补齐整张表，缺的补零占位。
+ * ③ 材质。整尊泥胎阶段衣服和身体同色——丢掉 GLB 自带材质与贴图，统一挂 createClayMaterial()。
+ *    颜色只由 #31 上釉决定；TEXCOORD_0 必须保留，上釉靠它把釉刷到衣服 / 头发上。
  */
 export interface OutfitRig {
-  /** 全部衣服加载完（个别失败不影响整体，失败件在 show 时跳过） */
+  /** 全部分件加载完（个别失败不影响整体，失败件显示时跳过） */
   readonly ready: Promise<void>
-  /** 显示某件；0 = 全脱掉。未加载完的件会在加载完成后自动显示 */
-  show(id: number): void
-  /** 把人物当前的 morph 权重同步到衣服（换衣、进出阶段、改滑杆后调用） */
+  /** 按槽位显示一整套；传 undefined = 用数据表 defaults（全身穿齐） */
+  show(slots: OutfitSlots | undefined): void
+  /** 把人物当前的 morph 权重同步到已穿的分件 */
   syncWeights(): void
+  /** 与身体同一份泥胎材质（供行为测试与后续上釉阶段取用） */
+  readonly clayMaterial: THREE.Material
   dispose(): void
 }
 
@@ -32,7 +36,7 @@ export interface OutfitRig {
 const IDENTITY_BIND = new THREE.Matrix4()
 
 interface Piece {
-  readonly id: number
+  readonly key: string
   readonly mesh: THREE.SkinnedMesh
   /** 名字 → 在本件 geometry.morphAttributes.position 里的下标 */
   readonly dict: Record<string, number>
@@ -47,22 +51,26 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
   const names = Object.keys(skin.mesh.morphTargetDictionary ?? {})
   if (names.length === 0) throw new Error('人物网格没有 morph 通道，衣服无法跟随形体')
 
-  const pieces = new Map<number, Piece>()
-  const failed = new Set<number>()
+  // 一件材质给所有分件共用：贴图 / 噪声 / 粗糙度全来自 createClayMaterial()，
+  // 只把明度压暗一点——同样是泥胎色，但衣服与皮肤的轮廓、衣褶能分辨出来。
+  // 颜色仍不归衣阶段管：#31 上釉时整尊（含衣服）都由玩家刷釉改色。
+  const clayMaterial = createClayMaterial() as THREE.MeshStandardMaterial
+  clayMaterial.color.multiplyScalar(0.7)
+  // 风衣 / 裙子的开口衣摆要看得见里子，单面会露出空洞
+  clayMaterial.side = THREE.DoubleSide
+  const pieces = new Map<string, Piece>()
+  const failed = new Set<string>()
   let disposed = false
-  let current = OUTFIT_NONE
+  let current: OutfitSlots | undefined
 
-  async function build(id: number): Promise<THREE.SkinnedMesh | null> {
-    const def = outfitById(id)
-    if (!def) return null
-
-    const gltf = await new GLTFLoader().loadAsync(assetId(def.asset).url)
+  async function build(key: string, asset: AssetId): Promise<THREE.SkinnedMesh | null> {
+    const gltf = await new GLTFLoader().loadAsync(assetId(asset).url)
     let source: THREE.SkinnedMesh | null = null
     gltf.scene.traverse((obj) => {
       const mesh = obj as THREE.SkinnedMesh
       if (!source && mesh.isSkinnedMesh) source = mesh
     })
-    if (!source) throw new Error(`衣服文件里没有蒙皮网格：${def.key}`)
+    if (!source) throw new Error(`衣服文件里没有蒙皮网格：${key}`)
     const mesh: THREE.SkinnedMesh = source
 
     const geo = mesh.geometry
@@ -72,6 +80,25 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
     // gen_* 不在 GLB 里：对衣服几何跑一遍人物那套生成器。必须在改 morphAttributes 之前算，
     // 生成器读的是顶点位置与骨骼权重
     const generated = new Map(parts.generatedMorphsFor(geo).map((m) => [m.name, m.delta]))
+
+    // 上游衣物是贴着身体表面生成的：鞋壳和脚面、T 恤和胸腹几乎重合，深度测试会让身体赢，
+    // 表现是「穿了鞋却还是光脚」「衣服像裸身」。沿法线外扩 4 mm，让分件明确在身体外面；
+    // 只是挪动现成网格的表面，不重新造面。morph delta 是相对位移，不用跟着改。
+    const position = geo.attributes.position as THREE.BufferAttribute
+    const normal = geo.attributes.normal as THREE.BufferAttribute
+    if (normal) {
+      for (let i = 0; i < position.count; i++) {
+        position.setXYZ(
+          i,
+          position.getX(i) + normal.getX(i) * 0.004,
+          position.getY(i) + normal.getY(i) * 0.004,
+          position.getZ(i) + normal.getZ(i) * 0.004,
+        )
+      }
+      position.needsUpdate = true
+      geo.computeBoundingSphere()
+    }
+
     const count = geo.attributes.position.count
     const targets: THREE.BufferAttribute[] = []
     const dict: Record<string, number> = {}
@@ -96,12 +123,9 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
     mesh.morphTargetDictionary = dict
     mesh.morphTargetInfluences = new Array(names.length).fill(0)
 
-    const material = mesh.material as THREE.MeshStandardMaterial
-    if (material) {
-      // 风衣、裙子这类开口衣摆要看得见里子，单面会露出空洞
-      material.side = THREE.DoubleSide
-      material.shadowSide = THREE.FrontSide
-    }
+    // 泥胎阶段：丢掉 GLB 自带材质与贴图，和身体同色同质感。
+    // 保留 geo.attributes.uv（TEXCOORD_0）——#31 上釉靠它把釉刷到衣服上。
+    mesh.material = clayMaterial
     mesh.castShadow = true
     mesh.receiveShadow = true
     // 骨架形变后包围球不准，被视锥裁掉就会整件消失
@@ -130,21 +154,22 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
   }
 
   function applyVisibility(): void {
-    for (const piece of pieces.values()) piece.mesh.visible = piece.id === current
+    const wanted = new Set(visiblePieces(current).map((p) => p.key))
+    for (const piece of pieces.values()) piece.mesh.visible = wanted.has(piece.key)
   }
 
   const ready = Promise.all(
-    OUTFITS.map(async (def) => {
+    OUTFIT_PIECES.map(async (def) => {
       try {
-        const mesh = await build(def.id)
+        const mesh = await build(def.key, def.asset)
         if (!mesh || disposed) return
-        const piece: Piece = { id: def.id, mesh, dict: mesh.morphTargetDictionary ?? {} }
-        pieces.set(def.id, piece)
+        const piece: Piece = { key: def.key, mesh, dict: mesh.morphTargetDictionary ?? {} }
+        pieces.set(def.key, piece)
         syncOne(piece)
         applyVisibility()
       } catch (err) {
-        // 单件坏掉不该让整个阶段打不开：记下来，选中时跳过
-        failed.add(def.id)
+        // 单件坏掉不该让整个阶段打不开：记下来，选到那件时就是没有
+        failed.add(def.key)
         console.error(`[outfit] ${def.key} 加载失败`, err)
       }
     }),
@@ -152,11 +177,14 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
 
   return {
     ready,
-    show(id) {
-      current = id
+    clayMaterial,
+    show(slots) {
+      current = slots
       applyVisibility()
-      const piece = pieces.get(id)
-      if (piece) syncOne(piece)
+      for (const piece of visiblePieces(slots)) {
+        const loaded = pieces.get(piece.key)
+        if (loaded) syncOne(loaded)
+      }
     },
     syncWeights() {
       for (const piece of pieces.values()) syncOne(piece)
@@ -165,13 +193,12 @@ export function createOutfitRig({ parts }: { parts: PartRig }): OutfitRig {
       disposed = true
       for (const piece of pieces.values()) {
         piece.mesh.removeFromParent()
-        const material = piece.mesh.material as THREE.Material | THREE.Material[]
-        if (Array.isArray(material)) for (const m of material) m.dispose()
-        else material?.dispose()
         piece.mesh.geometry.dispose()
       }
       pieces.clear()
       failed.clear()
+      // 材质是共用的，只 dispose 一次；身体那份是另一实例，不受影响
+      clayMaterial.dispose()
     },
   }
 }
