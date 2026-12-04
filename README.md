@@ -22,7 +22,7 @@
 - Vitest
 - pnpm
 
-人物基础网格来自 MakeHuman / MPFB2（CC0），离线用 Blender 烘成小 GLB。姿势是 VRMPose JSON。服装是 CC0 资产。没有自建美术。
+人物基础网格来自 MakeHuman / MPFB2（CC0），离线用 Blender 烘成小 GLB。姿势从 Quaternius Universal Animation Library（CC0 1.0）提取欧拉角表。服装是 CC0 资产。没有自建美术。
 
 ## 本地开发
 

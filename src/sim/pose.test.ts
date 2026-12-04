@@ -4,23 +4,23 @@ import { defaultSplit } from './split'
 import { POSE_NAMES, isValidPoseName, poseOf, presetBones, setPose } from './pose'
 
 /**
- * 姿势规则的行为测试：五个预设都可选、重复选幂等、非法名字夹回静止位；
+ * 姿势规则的行为测试：八个预设都可选、重复选幂等、非法名字夹回静止位；
  * 旧档没有 s3_pose 也按静止位读。
  */
 
 const session = () => newSession('pose-test', defaultSplit())
 
 describe('姿势：预设表', () => {
-  it('五个预设都在数据表里', () => {
-    expect(POSE_NAMES).toEqual(['stand', 'sit', 'lean', 'kneel', 'crossLeg'])
+  it('八个预设都在数据表里', () => {
+    expect(POSE_NAMES).toEqual(['stand', 'sit', 'crouch', 'kneel', 'pickUp', 'raiseHand', 'dance', 'jump'])
   })
 
   it('站姿是静止位：一根骨都不动', () => {
     expect(presetBones('stand')).toEqual({})
   })
 
-  it('其余四个预设都有骨骼角度', () => {
-    for (const name of ['sit', 'lean', 'kneel', 'crossLeg'] as const) {
+  it('其余七个预设都有骨骼角度', () => {
+    for (const name of ['sit', 'crouch', 'kneel', 'pickUp', 'raiseHand', 'dance', 'jump'] as const) {
       expect(Object.keys(presetBones(name)).length).toBeGreaterThan(0)
     }
   })
@@ -38,14 +38,14 @@ describe('姿势：会话状态', () => {
   })
 
   it('选另一个姿势覆盖前一个', () => {
-    const s = setPose(setPose(session(), 'kneel'), 'lean')
-    expect(poseOf(s)).toBe('lean')
+    const s = setPose(setPose(session(), 'kneel'), 'dance')
+    expect(poseOf(s)).toBe('dance')
   })
 
   it('重复选同一预设：幂等，不产生新对象', () => {
     const a = session()
-    const b = setPose(a, 'crossLeg')
-    expect(setPose(b, 'crossLeg')).toBe(b)
+    const b = setPose(a, 'jump')
+    expect(setPose(b, 'jump')).toBe(b)
   })
 
   it('选姿势不改其它字段', () => {
@@ -68,7 +68,7 @@ describe('姿势：非法输入', () => {
     expect(poseOf(s)).toBe('stand')
   })
 
-  it('五个预设名都合法', () => {
+  it('八个预设名都合法', () => {
     for (const name of POSE_NAMES) expect(isValidPoseName(name)).toBe(true)
   })
 })

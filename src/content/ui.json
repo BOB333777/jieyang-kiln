@@ -61,9 +61,12 @@
   "pose.failed": "人物网格加载失败，刷新重试",
   "pose.preset.stand": "站",
   "pose.preset.sit": "坐",
-  "pose.preset.lean": "倚",
+  "pose.preset.crouch": "蹲",
   "pose.preset.kneel": "跪",
-  "pose.preset.crossLeg": "盘腿",
+  "pose.preset.pickUp": "取物",
+  "pose.preset.raiseHand": "举手",
+  "pose.preset.dance": "舞",
+  "pose.preset.jump": "跳",
   "outfit.title": "衣服",
   "outfit.hint": "在右边抽屉里逐项挑：发型、上衣、下身、外套。都是泥胎色，釉色留到上釉那一步。",
   "outfit.back": "上一步：姿势",
@@ -92,6 +95,5 @@
   "outfit.piece.shorts": "短裤",
   "outfit.piece.skirt": "半身裙",
   "outfit.piece.jacket": "夹克",
-  "outfit.piece.trenchcoat": "长风衣",
-  "split.merging": "泥在合……"
+  "outfit.piece.trenchcoat": "长风衣",  "split.merging": "泥在合……"
 }

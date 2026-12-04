@@ -228,9 +228,9 @@ describe('会话：③ 姿势（s3_pose）', () => {
   it('重复选同一预设：幂等，不重复写档', async () => {
     const map = installStorage()
     const a = await freshModule()
-    a.store.setPose('lean')
+    a.store.setPose('dance')
     const after = map.get('jieyang.taosu.save')
-    a.store.setPose('lean')
+    a.store.setPose('dance')
     expect(map.get('jieyang.taosu.save')).toBe(after)
   })
 
