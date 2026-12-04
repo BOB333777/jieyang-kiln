@@ -143,6 +143,24 @@ export interface PartRig {
    */
   figureSkin(): { readonly mesh: THREE.SkinnedMesh; readonly skeleton: THREE.Skeleton } | null
   /**
+   * 某一块部位的主网格。
+   *
+   * 四块部位各自的本地矩阵不同：`build()` 里每块都做了 `position = -该部位包围盒底部`，
+   * 合体时再各自摆到整身位置。所以「模型空间 → 世界」这条变换**每个部位都不一样**。
+   * 衣服 / 头发挂在 body 下就等于统一套了躯干那一份偏移：躯干底部约 y 1.0、头部底部约
+   * y 1.34，差了整整一个头高——头发因此整团落到脖子上（#29 第三次评审）。
+   * 衣服按它覆盖的部位取这份矩阵，才能和那一块身体完全重合。
+   */
+  figurePart(part: Part): THREE.Mesh | null
+  /**
+   * 某块部位「当前形变后」的最高点（模型空间 y）。
+   *
+   * 头发的挂点必须按这个值算，不能按资产自带的头顶常量：捏脸滑杆会通过 morph 把头顶
+   * 抬高或压扁，而现成发型没有那几条 morph 通道（只能补零 delta），于是头顶从发壳里
+   * 穿出来——表现就是「头顶光、只有两侧有头发」（#29 第三次评审）。按实物头顶对齐才跟得住。
+   */
+  figurePartTop(part: Part): number | null
+  /**
    * 对与人物同空间、同骨架的几何（衣服网格）生成同一套 gen_* 形变。
    * 现成衣服只带 MakeHuman 的原生 morph，滑杆走的却是运行时生成的 gen_*；
    * 不补这一批，拉长手臂时袖子站着不动，人就从衣服里穿出去了。
@@ -813,6 +831,27 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const body = slots.body
       if (!body || !skeleton) return null
       return { mesh: body.mesh, skeleton }
+    },
+    figurePart(part) {
+      return slots[part]?.mesh ?? null
+    },
+    figurePartTop(part) {
+      const mesh = slots[part]?.mesh
+      if (!mesh) return null
+      const geo = mesh.geometry
+      const pos = geo.attributes.position
+      const morphs = geo.morphAttributes.position ?? []
+      const influences = mesh.morphTargetInfluences ?? []
+      let top = -Infinity
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i)
+        for (let k = 0; k < morphs.length; k++) {
+          const w = influences[k] ?? 0
+          if (w !== 0) y += morphs[k].getY(i) * w
+        }
+        if (y > top) top = y
+      }
+      return Number.isFinite(top) ? top : null
     },
     generatedMorphsFor(geo) {
       if (!skeleton || !restBones) return []

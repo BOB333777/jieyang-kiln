@@ -36,7 +36,7 @@ export interface GameSession {
   s2_shape: ShapeState
   /** ③ 姿势。undefined = 还没选过（静止位 = stand），旧档没有它不算坏档。 */
   s3_pose?: { preset: PoseName }
-  /** ④ 衣服。按槽位记 choice（hair / top / bottom / shoes / outerwear）。
+  /** ④ 衣服。按槽位记 choice（hair / top / bottom / outerwear）。
    *  undefined = 还没选过，渲染时用 outfit.json 的 defaults（全身穿齐）；全脱也移除字段。 */
   s4_outfit?: OutfitSlots
   /** ⑤ 阴干。undefined / false = 还没阴干；true 是单向门，不可逆。 */

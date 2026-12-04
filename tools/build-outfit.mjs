@@ -22,9 +22,19 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const [input, output] = process.argv.slice(2)
+const rawArgs = process.argv.slice(2)
+/**
+ * 头发要保留 alpha 贴图。
+ *
+ * MakeHuman 的头发是一整片实心壳，靠贴图的 alpha 通道（`alphaMode: MASK`、cutoff 0.35）
+ * 镂出发丝形状。把贴图裁掉以后，壳就变成一张盖住整张脸的面罩——#29 第三次评审
+ * 「头发压在脖子上、像围了一圈领子」正是这个。所以头发留贴图，但只用它的 alpha：
+ * 运行时把 alpha 转成灰度图挂 `alphaMap`，颜色仍由 `createClayMaterial()` 决定。
+ */
+const keepAlpha = rawArgs.includes('--keep-alpha')
+const [input, output] = rawArgs.filter((arg) => !arg.startsWith('--'))
 if (!input || !output) {
-  console.error('用法：node tools/build-outfit.mjs <输入.glb> <输出.glb>')
+  console.error('用法：node tools/build-outfit.mjs <输入.glb> <输出.glb> [--keep-alpha]')
   process.exit(1)
 }
 
@@ -65,8 +75,18 @@ for (const mesh of scene.listMeshes()) {
         prim.setAttribute(semantic, null)
       }
     }
-    // 泥胎阶段不能自带颜色：斩断材质引用，prune() 会连带把贴图 / 图片一起删掉
-    prim.setMaterial(null)
+    if (keepAlpha) {
+      // 颜色不参与：贴图只提供 alpha，基色刷白，运行时颜色完全由泥胎材质决定
+      const mat = prim.getMaterial()
+      if (mat) {
+        mat.setBaseColorFactor([1, 1, 1, 1])
+        mat.setAlphaMode('MASK')
+        mat.setAlphaCutoff(0.35)
+      }
+    } else {
+      // 泥胎阶段不能自带颜色：斩断材质引用，prune() 会连带把贴图 / 图片一起删掉
+      prim.setMaterial(null)
+    }
     const targets = prim.listTargets()
     if (targets.length !== names.length) {
       throw new Error(`morph 数量对不上：targets ${targets.length} / targetNames ${names.length}`)
@@ -102,7 +122,9 @@ for (const mesh of scene.listMeshes()) {
   // 形变通道由运行时按人物名字补齐零 delta，几何本身跟头骨走就够了
 }
 
-for (const mat of [...scene.listMaterials()]) mat.dispose()
+for (const mat of [...scene.listMaterials()]) {
+  if (!keepAlpha) mat.dispose()
+}
 
 await doc.transform(sparse({ ratio: 0 }), prune(), dedup())
 const glb = await io.writeBinary(doc)
@@ -113,13 +135,16 @@ for (const mesh of written.getRoot().listMeshes()) {
   const names = mesh.getExtras().targetNames ?? []
   for (const prim of mesh.listPrimitives()) {
     if (!prim.getAttribute('TEXCOORD_0')) throw new Error('UV 丢了：#31 上釉会失效')
-    if (prim.getMaterial()) throw new Error('材质没裁掉：泥胎阶段衣服不能自带颜色')
+    if (!keepAlpha && prim.getMaterial()) throw new Error('材质没裁掉：泥胎阶段衣服不能自带颜色')
+    if (keepAlpha && !prim.getMaterial()) throw new Error('头发的材质（alpha 裁剪）丢了，壳会变面罩')
     prim.listTargets().forEach((target, i) => {
       if (nonZeroDeltas(target) === 0) throw new Error(`morph ${names[i]} 写入后全零`)
     })
   }
 }
-if (written.getRoot().listTextures().length) throw new Error('贴图没裁干净')
+const textures = written.getRoot().listTextures().length
+if (keepAlpha && textures === 0) throw new Error('alpha 贴图没写进去：头发会变成实心面罩')
+if (!keepAlpha && textures !== 0) throw new Error('贴图没裁干净')
 
 writeFileSync(output, glb)
 console.log(`${input} → ${output}`)

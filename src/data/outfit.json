@@ -1,17 +1,15 @@
 {
-  "version": 4,
+  "version": 5,
   "slots": [
     { "key": "hair", "pieces": ["short02", "short04", "bob01", "bob02", "afro01", "braid01", "long01", "ponytail01"] },
     { "key": "top", "pieces": ["tshirt", "shirt", "hoodie", "dress"] },
     { "key": "bottom", "pieces": ["jeans", "shorts", "skirt"] },
-    { "key": "shoes", "pieces": ["shoes", "boots"] },
     { "key": "outerwear", "pieces": ["none", "jacket", "trenchcoat"] }
   ],
   "defaults": {
-    "hair": "short02",
+    "hair": "bob02",
     "top": "tshirt",
     "bottom": "jeans",
-    "shoes": "boots",
     "outerwear": "none"
   },
   "pieces": [
@@ -74,14 +72,6 @@
     {
       "key": "skirt", "slot": "bottom", "asset": "outfit.skirt",
       "source": "kblood/CharacterCreator output/clothing_skirt.glb（CC0-1.0）：female_elegantsuit01 的半身裙"
-    },
-    {
-      "key": "shoes", "slot": "shoes", "asset": "outfit.shoes",
-      "source": "kblood/CharacterCreator output/clothing_shoes.glb（CC0-1.0）：shoes01（鞋 + 短袜）。鞋面贴脚太紧，泥胎下同色时会被脚面盖住，默认不用"
-    },
-    {
-      "key": "boots", "slot": "shoes", "asset": "outfit.boots",
-      "source": "kblood/CharacterCreator output/clothing_boots.glb（CC0-1.0）：shoes03（鞋 + 及胫袜筒）"
     },
     {
       "key": "jacket", "slot": "outerwear", "asset": "outfit.jacket",
