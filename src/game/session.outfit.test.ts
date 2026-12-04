@@ -50,9 +50,9 @@ describe('会话：衣服阶段', () => {
   it('换上衣只动上衣，别的槽位留着', async () => {
     const { store } = await freshModule()
     store.setOutfitSlot('top', 'shirt')
-    store.setOutfitSlot('shoes', 'boots')
+    store.setOutfitSlot('outerwear', 'jacket')
     store.setOutfitSlot('top', 'hoodie')
-    expect(store.get().session.s4_outfit).toEqual({ top: 'hoodie', shoes: 'boots' })
+    expect(store.get().session.s4_outfit).toEqual({ top: 'hoodie', outerwear: 'jacket' })
   })
 
   it('选 none 会落盘：读档不会冒出默认件', async () => {
@@ -80,7 +80,7 @@ describe('会话：衣服阶段', () => {
     store.setOutfitSlot('top', 'hoodie')
     store.clearOutfit()
     expect(store.get().session.s4_outfit).toEqual({
-      hair: 'none', top: 'none', bottom: 'none', shoes: 'none', outerwear: 'none',
+      hair: 'none', top: 'none', bottom: 'none', outerwear: 'none',
     })
     expect(disk.saved().s4_outfit.top).toBe('none')
   })

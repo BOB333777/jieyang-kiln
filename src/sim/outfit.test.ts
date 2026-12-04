@@ -14,8 +14,8 @@ import {
 } from './outfit'
 
 describe('衣服：槽位数据表自洽', () => {
-  it('五个槽位，顺序固定（抽屉按这个顺序开）', () => {
-    expect(OUTFIT_SLOT_KEYS).toEqual(['hair', 'top', 'bottom', 'shoes', 'outerwear'])
+  it('四个槽位，顺序固定（抽屉按这个顺序开）', () => {
+    expect(OUTFIT_SLOT_KEYS).toEqual(['hair', 'top', 'bottom', 'outerwear'])
     expect(OUTFIT_SLOTS.map((s) => s.key)).toEqual([...OUTFIT_SLOT_KEYS])
   })
 
@@ -47,15 +47,15 @@ describe('衣服：槽位数据表自洽', () => {
 })
 
 describe('衣服：默认全身穿齐', () => {
-  it('defaults 覆盖头发 / 上衣 / 下身 / 鞋，没有半裸', () => {
-    for (const slot of ['hair', 'top', 'bottom', 'shoes'] as const) {
+  it('defaults 覆盖头发 / 上衣 / 下身 ，没有半裸', () => {
+    for (const slot of ['hair', 'top', 'bottom'] as const) {
       expect(OUTFIT_DEFAULTS[slot], `${slot} 没有默认值`).toBeTruthy()
     }
   })
 
-  it('新局（没存档）渲染出四件：头发 + 上衣 + 下身 + 鞋', () => {
+  it('新局（没存档）渲染出三件：头发 + 上衣 + 下身', () => {
     expect(visiblePieces(undefined).map((p) => p.key).sort()).toEqual([
-      'boots', 'jeans', 'short02', 'tshirt',
+      'bob02', 'jeans', 'tshirt',
     ])
   })
 
@@ -63,8 +63,7 @@ describe('衣服：默认全身穿齐', () => {
     const chosen = resolveOutfit({ top: 'hoodie' })
     expect(chosen.top).toBe('hoodie')
     expect(chosen.bottom).toBe('jeans')
-    expect(chosen.shoes).toBe('boots')
-    expect(chosen.hair).toBe('short02')
+    expect(chosen.hair).toBe('bob02')
   })
 })
 
@@ -72,7 +71,6 @@ describe('衣服：组件化换装', () => {
   it('换上衣只动上衣，别的槽位不动', () => {
     const once = wearPiece(undefined, 'top', 'shirt')
     expect(once.top).toBe('shirt')
-    expect(once.shoes).toBeUndefined()
   })
 
   it('同一槽位换件 = 覆盖', () => {
@@ -105,7 +103,7 @@ describe('衣服：组件化换装', () => {
 
 describe('衣服：读档清洗', () => {
   it('合法槽位原样保留', () => {
-    expect(sanitizeOutfit({ top: 'hoodie', shoes: 'boots' })).toEqual({ top: 'hoodie', shoes: 'boots' })
+    expect(sanitizeOutfit({ top: 'hoodie', outerwear: 'jacket' })).toEqual({ top: 'hoodie', outerwear: 'jacket' })
   })
 
   it('不认识的件 / 串槽的件只丢这一项', () => {
