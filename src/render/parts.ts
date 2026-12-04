@@ -870,10 +870,25 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   function ensureJoints(): void {
     if (!pose.jointsDirty || !skeleton || !poseRoot) return
     pose.jointsDirty = false
+    // 逆矩阵必须按静止位算。calculateInverses() 读的是当前 bone.matrixWorld——骨骼此刻若已经
+    // 被摆成某个姿势（读档进阶段、换完姿势再改滑杆），这一套姿势就被烤进逆矩阵，之后骨矩阵
+    // 恒为「姿势 × 姿势⁻¹ = 恒等」，换姿势画面上毫无反应（人一直保持站姿）。
+    const current = new Map<string, THREE.Quaternion>()
+    for (const bone of skelBones) {
+      current.set(bone.name, bone.quaternion.clone())
+      bone.quaternion.copy(pose.rest.get(bone.name) ?? bone.quaternion)
+    }
+    poseRoot.updateMatrixWorld(true)
     const positions = morphedJointPositions(slotGeometries(), anchors, influenceAt)
     applyJointPositions(skelBones, positions)
     poseRoot.updateMatrixWorld(true)
     skeleton.calculateInverses()
+    // 逆矩阵按静止位算好，再把姿势放回去
+    for (const bone of skelBones) {
+      const value = current.get(bone.name)
+      if (value) bone.quaternion.copy(value)
+    }
+    poseRoot.updateMatrixWorld(true)
   }
 
   /** 共享几何的任意一块（四块同 vertex 池）——只取 attributes，不渲染。 */
