@@ -1,8 +1,9 @@
 import data from '../data/outfit.json'
+import type { AssetId } from '../assets/manifest'
 import type { GameSession } from '../game/types'
 
 /**
- * 衣服规则（设计文档 §2.4）：MVP 三件，点选即穿，一次穿一件不叠穿。
+ * 衣服规则（设计文档 §2.4）：MVP 六件，点选即穿，一次穿一件不叠穿。
  * 状态只记「现在穿的是哪件」——换穿别的 = 覆盖，不是叠加。
  */
 export const OUTFIT_NONE = 0
@@ -12,6 +13,8 @@ export interface OutfitDef {
   readonly id: number
   /** 文案 key：界面用 t(`outfit.${key}`)，中文名不进数据表。 */
   readonly key: string
+  /** 资产 id：网格路径只在 manifest 里，这里只认 id（AGENTS.md 的规矩）。 */
+  readonly asset: AssetId
   readonly source: string
 }
 

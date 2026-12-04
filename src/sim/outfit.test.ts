@@ -6,9 +6,9 @@ import { OUTFITS, OUTFIT_NONE, isValidOutfitId, outfitById, wearOutfit, wornOutf
 const session = () => newSession('run-1', defaultSplit())
 
 describe('衣服：数据表自洽', () => {
-  it('MVP 恰好三件，id 从 1 连续编号', () => {
-    expect(OUTFITS).toHaveLength(3)
-    expect(OUTFITS.map((o) => o.id)).toEqual([1, 2, 3])
+  it('MVP 六件，id 从 1 连续编号（存的是这个数，不能有空洞）', () => {
+    expect(OUTFITS).toHaveLength(6)
+    expect(OUTFITS.map((o) => o.id)).toEqual([1, 2, 3, 4, 5, 6])
   })
 
   it('每件都有文案 key 和来源', () => {
@@ -61,7 +61,7 @@ describe('衣服：穿上 / 脱 / 覆盖', () => {
   })
 
   it('未注册的衣服 id 抛错，不写进状态', () => {
-    expect(() => wearOutfit(session(), 4)).toThrow('未注册的衣服：4')
+    expect(() => wearOutfit(session(), 7)).toThrow('未注册的衣服：7')
     expect(() => wearOutfit(session(), -1)).toThrow()
     const s = session()
     try {

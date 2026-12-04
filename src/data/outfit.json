@@ -1,8 +1,41 @@
 {
-  "version": 1,
+  "version": 2,
   "outfits": [
-    { "id": 1, "key": "tshirt", "source": "MVP 现成 CC0 上衣，具体件 M1 落资产时定" },
-    { "id": 2, "key": "longsleeve", "source": "MVP 现成 CC0 上衣，具体件 M1 落资产时定" },
-    { "id": 3, "key": "dress", "source": "MVP 现成 CC0 连衣裙，具体件 M1 落资产时定" }
+    {
+      "id": 1,
+      "key": "tshirt",
+      "asset": "outfit.tshirt",
+      "source": "kblood/CharacterCreator output/clothing_tshirt.glb（CC0-1.0）：MakeHuman male_casualsuit04 的 T 恤部分"
+    },
+    {
+      "id": 2,
+      "key": "shirt",
+      "asset": "outfit.shirt",
+      "source": "kblood/CharacterCreator output/clothing_shirt.glb（CC0-1.0）：MakeHuman male_casualsuit03 的衬衫部分"
+    },
+    {
+      "id": 3,
+      "key": "dress",
+      "asset": "outfit.dress",
+      "source": "kblood/CharacterCreator output/clothing_dress.glb（CC0-1.0）：female_casualsuit01 上衣改的连衣裙"
+    },
+    {
+      "id": 4,
+      "key": "skirt",
+      "asset": "outfit.skirt",
+      "source": "kblood/CharacterCreator output/clothing_skirt.glb（CC0-1.0）：female_elegantsuit01 的裙子部分"
+    },
+    {
+      "id": 5,
+      "key": "jeans",
+      "asset": "outfit.jeans",
+      "source": "kblood/CharacterCreator output/clothing_jeans.glb（CC0-1.0）：male_casualsuit04 的裤子部分"
+    },
+    {
+      "id": 6,
+      "key": "trenchcoat",
+      "asset": "outfit.trenchcoat",
+      "source": "kblood/CharacterCreator output/clothing_trenchcoat.glb（CC0-1.0）：male_casualsuit05 夹克改的长风衣"
+    }
   ]
 }
