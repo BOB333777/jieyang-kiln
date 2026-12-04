@@ -3,6 +3,7 @@ import { newSession, type GameSession, type Part } from './types'
 import { defaultSplit } from '../sim/split'
 import { clampShapeValue, defaultShapeState } from '../sim/shape'
 import { setPose as setSessionPose, type PoseName } from '../sim/pose'
+import { wearOutfit, wornOutfit } from '../sim/outfit'
 import { loadSession, writeSession } from '../persist/storage'
 
 interface Snap {
@@ -100,6 +101,15 @@ export const store = {
     const next = setSessionPose(s.session, name)
     if (next === s.session) return
     commit(next)
+  },
+  /**
+   * ④ 换衣服：点击即落盘。换穿别的件 = 覆盖（不叠穿），点「不穿」= 脱掉、字段移除。
+   * 穿的还是当前这件 → 不动数据，避免每点一次写一次盘。
+   */
+  setOutfit(id: number): void {
+    const s = boot()
+    if (wornOutfit(s.session) === id) return
+    commit(wearOutfit(s.session, id))
   },
   /** 落盘当前内存态（页面隐藏时调用） */
   flush(): boolean {
