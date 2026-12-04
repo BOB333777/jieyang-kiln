@@ -1,40 +1,94 @@
 {
-  "version": 2,
-  "outfits": [
+  "version": 4,
+  "slots": [
+    { "key": "hair", "pieces": ["short02", "short04", "bob01", "bob02", "afro01", "braid01", "long01", "ponytail01"] },
+    { "key": "top", "pieces": ["tshirt", "shirt", "hoodie", "dress"] },
+    { "key": "bottom", "pieces": ["jeans", "shorts", "skirt"] },
+    { "key": "shoes", "pieces": ["shoes", "boots"] },
+    { "key": "outerwear", "pieces": ["none", "jacket", "trenchcoat"] }
+  ],
+  "defaults": {
+    "hair": "short02",
+    "top": "tshirt",
+    "bottom": "jeans",
+    "shoes": "boots",
+    "outerwear": "none"
+  },
+  "pieces": [
     {
-      "id": 1,
-      "key": "tshirt",
-      "asset": "outfit.tshirt",
-      "source": "kblood/CharacterCreator output/clothing_tshirt.glb（CC0-1.0）：MakeHuman male_casualsuit04 的 T 恤部分"
+      "key": "short02", "slot": "hair", "asset": "outfit.hair.short02",
+      "source": "kblood/CharacterCreator output/hair_short02.glb（CC0-1.0）：MakeHuman 系统短发"
     },
     {
-      "id": 2,
-      "key": "shirt",
-      "asset": "outfit.shirt",
-      "source": "kblood/CharacterCreator output/clothing_shirt.glb（CC0-1.0）：MakeHuman male_casualsuit03 的衬衫部分"
+      "key": "short04", "slot": "hair", "asset": "outfit.hair.short04",
+      "source": "kblood/CharacterCreator output/hair_short04.glb（CC0-1.0）：MakeHuman 系统短发"
     },
     {
-      "id": 3,
-      "key": "dress",
-      "asset": "outfit.dress",
-      "source": "kblood/CharacterCreator output/clothing_dress.glb（CC0-1.0）：female_casualsuit01 上衣改的连衣裙"
+      "key": "bob01", "slot": "hair", "asset": "outfit.hair.bob01",
+      "source": "kblood/CharacterCreator output/hair_bob01.glb（CC0-1.0）：MakeHuman 系统波波头"
     },
     {
-      "id": 4,
-      "key": "skirt",
-      "asset": "outfit.skirt",
-      "source": "kblood/CharacterCreator output/clothing_skirt.glb（CC0-1.0）：female_elegantsuit01 的裙子部分"
+      "key": "bob02", "slot": "hair", "asset": "outfit.hair.bob02",
+      "source": "kblood/CharacterCreator output/hair_bob02.glb（CC0-1.0）：MakeHuman 系统波波头"
     },
     {
-      "id": 5,
-      "key": "jeans",
-      "asset": "outfit.jeans",
-      "source": "kblood/CharacterCreator output/clothing_jeans.glb（CC0-1.0）：male_casualsuit04 的裤子部分"
+      "key": "afro01", "slot": "hair", "asset": "outfit.hair.afro01",
+      "source": "kblood/CharacterCreator output/hair_afro01.glb（CC0-1.0）：MakeHuman 系统爆炸头"
     },
     {
-      "id": 6,
-      "key": "trenchcoat",
-      "asset": "outfit.trenchcoat",
+      "key": "braid01", "slot": "hair", "asset": "outfit.hair.braid01",
+      "source": "kblood/CharacterCreator output/hair_braid01.glb（CC0-1.0）：MakeHuman 系统辫发"
+    },
+    {
+      "key": "long01", "slot": "hair", "asset": "outfit.hair.long01",
+      "source": "kblood/CharacterCreator output/hair_long01.glb（CC0-1.0）：MakeHuman 系统长发"
+    },
+    {
+      "key": "ponytail01", "slot": "hair", "asset": "outfit.hair.ponytail01",
+      "source": "kblood/CharacterCreator output/hair_ponytail01.glb（CC0-1.0）：MakeHuman 系统马尾"
+    },
+    {
+      "key": "tshirt", "slot": "top", "asset": "outfit.tshirt",
+      "source": "kblood/CharacterCreator output/clothing_tshirt.glb（CC0-1.0）：male_casualsuit04 的 T 恤"
+    },
+    {
+      "key": "shirt", "slot": "top", "asset": "outfit.shirt",
+      "source": "kblood/CharacterCreator output/clothing_shirt.glb（CC0-1.0）：male_casualsuit03 的衬衫"
+    },
+    {
+      "key": "hoodie", "slot": "top", "asset": "outfit.hoodie",
+      "source": "kblood/CharacterCreator output/clothing_hoodie.glb（CC0-1.0）：male_casualsuit02 的长袖上衣与兜帽"
+    },
+    {
+      "key": "dress", "slot": "top", "asset": "outfit.dress",
+      "source": "kblood/CharacterCreator output/clothing_dress.glb（CC0-1.0）：female_casualsuit01 上衣改的连身裙"
+    },
+    {
+      "key": "jeans", "slot": "bottom", "asset": "outfit.jeans",
+      "source": "kblood/CharacterCreator output/clothing_jeans.glb（CC0-1.0）：male_casualsuit04 的牛仔裤"
+    },
+    {
+      "key": "shorts", "slot": "bottom", "asset": "outfit.shorts",
+      "source": "kblood/CharacterCreator output/clothing_shorts.glb（CC0-1.0）：male_casualsuit04 牛仔裤截到膝上"
+    },
+    {
+      "key": "skirt", "slot": "bottom", "asset": "outfit.skirt",
+      "source": "kblood/CharacterCreator output/clothing_skirt.glb（CC0-1.0）：female_elegantsuit01 的半身裙"
+    },
+    {
+      "key": "shoes", "slot": "shoes", "asset": "outfit.shoes",
+      "source": "kblood/CharacterCreator output/clothing_shoes.glb（CC0-1.0）：shoes01（鞋 + 短袜）。鞋面贴脚太紧，泥胎下同色时会被脚面盖住，默认不用"
+    },
+    {
+      "key": "boots", "slot": "shoes", "asset": "outfit.boots",
+      "source": "kblood/CharacterCreator output/clothing_boots.glb（CC0-1.0）：shoes03（鞋 + 及胫袜筒）"
+    },
+    {
+      "key": "jacket", "slot": "outerwear", "asset": "outfit.jacket",
+      "source": "kblood/CharacterCreator output/clothing_jacket.glb（CC0-1.0）：male_casualsuit05 的夹克"
+    },
+    {
+      "key": "trenchcoat", "slot": "outerwear", "asset": "outfit.trenchcoat",
       "source": "kblood/CharacterCreator output/clothing_trenchcoat.glb（CC0-1.0）：male_casualsuit05 夹克改的长风衣"
     }
   ]

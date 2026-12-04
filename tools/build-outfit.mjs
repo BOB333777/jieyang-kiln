@@ -1,13 +1,16 @@
 /**
- * 离线裁剪衣服资产（issue #29）。
+ * 离线裁剪衣服 / 发型资产（issue #29）。
  *
- * 输入：kblood/CharacterCreator 仓库 output/clothing_*.glb（CC0-1.0，依据该仓库
- * LICENSE-NOTES.md：Garment GLB 全部为 CC0，GPL 只覆盖代码，不取代码）。
- * 输出：只含衣服网格 + 与人物同名 morph 的 GLB，贴图保留（本来只有几十 KB）。
+ * 输入：kblood/CharacterCreator 仓库 output/clothing_*.glb / hair_*.glb
+ *       （CC0-1.0，依据该仓库 LICENSE-NOTES.md：output 下资产全 CC0，GPL 只覆盖代码）。
+ * 输出：只含蒙皮几何 + 与人物同名 morph 的 GLB。
  *
- * 为什么要裁：源文件的 92 条 morph 里，人物只用得上 18 条原生（滑杆覆盖的那批），
- * 其余七十多条（性别 / 年龄 / 体型宏、表情细节）游戏里永远不动，却占掉大半体积。
- * 裁完六件从 197–1006 KB 降到 98–458 KB。
+ * 裁三样：
+ * ① 材质与贴图——整尊泥胎阶段衣服和身体同色（设计文档 §2.6：颜色由上釉决定）。
+ *    运行时由 createClayMaterial() 统一挂材质；TEXCOORD_0 保留，#31 上釉要靠它把釉刷到衣服上。
+ * ② 源工程顶点语义 _CCZONE 之类。
+ * ③ 用不上的 morph：源文件 92 条，人物滑杆只用得上少量原生；其余（性别 / 年龄 /
+ *    表情）永远不动却占大半体积。全零 delta 也丢。
  *
  * 用法：node tools/build-outfit.mjs <输入.glb> <输出.glb>
  */
@@ -48,7 +51,7 @@ const doc = await io.read(input)
 const scene = doc.getRoot()
 
 if (scene.listMeshes().length !== 1) {
-  throw new Error(`衣服文件应该只有一个网格，实际 ${scene.listMeshes().length} 个`)
+  throw new Error(`文件应该只有一个网格，实际 ${scene.listMeshes().length} 个`)
 }
 
 const dropped = []
@@ -56,11 +59,14 @@ for (const mesh of scene.listMeshes()) {
   const names = mesh.getExtras().targetNames ?? []
   for (const prim of mesh.listPrimitives()) {
     // 只留蒙皮 + UV 需要的语义：_CCZONE 是源工程的顶点分区标记，游戏里不用
+    // TEXCOORD_0 必须留：#31 上釉靠它把釉刷到衣服 / 头发上
     for (const semantic of prim.listSemantics()) {
       if (!['POSITION', 'NORMAL', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0'].includes(semantic)) {
         prim.setAttribute(semantic, null)
       }
     }
+    // 泥胎阶段不能自带颜色：斩断材质引用，prune() 会连带把贴图 / 图片一起删掉
+    prim.setMaterial(null)
     const targets = prim.listTargets()
     if (targets.length !== names.length) {
       throw new Error(`morph 数量对不上：targets ${targets.length} / targetNames ${names.length}`)
@@ -92,10 +98,11 @@ for (const mesh of scene.listMeshes()) {
     const weights = mesh.getWeights()
     if (weights.length !== keepIdx.length) mesh.setWeights(keepIdx.map((i) => weights[i] ?? 0))
   }
-  // 数量对不上就别写出去，免得运行时静默不跟随
-  const kept = mesh.getExtras().targetNames ?? []
-  if (kept.length === 0) throw new Error('一条 morph 都没留下，人物滑杆拉不动衣服')
+  // 发型可能一条原生 morph 都用不上（头发不随体重变宽），那也没关系：
+  // 形变通道由运行时按人物名字补齐零 delta，几何本身跟头骨走就够了
 }
+
+for (const mat of [...scene.listMaterials()]) mat.dispose()
 
 await doc.transform(sparse({ ratio: 0 }), prune(), dedup())
 const glb = await io.writeBinary(doc)
@@ -105,14 +112,16 @@ const written = await io.readBinary(glb)
 for (const mesh of written.getRoot().listMeshes()) {
   const names = mesh.getExtras().targetNames ?? []
   for (const prim of mesh.listPrimitives()) {
+    if (!prim.getAttribute('TEXCOORD_0')) throw new Error('UV 丢了：#31 上釉会失效')
+    if (prim.getMaterial()) throw new Error('材质没裁掉：泥胎阶段衣服不能自带颜色')
     prim.listTargets().forEach((target, i) => {
       if (nonZeroDeltas(target) === 0) throw new Error(`morph ${names[i]} 写入后全零`)
     })
   }
 }
+if (written.getRoot().listTextures().length) throw new Error('贴图没裁干净')
 
 writeFileSync(output, glb)
 console.log(`${input} → ${output}`)
 console.log(`保留 morph ${written.getRoot().listMeshes()[0].listPrimitives()[0].listTargets().length} 条`)
 console.log(`体积 ${(glb.byteLength / 1024).toFixed(0)} KB（原 ${(readFileSync(input).byteLength / 1024).toFixed(0)} KB）`)
-console.log(`丢掉：${dropped.join(' ')}`)
