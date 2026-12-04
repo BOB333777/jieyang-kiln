@@ -137,13 +137,26 @@ export interface PartRig {
   advancePose(dt: number): boolean
   /** 读档恢复：直接到目标姿势的终态，不播补帧。 */
   restorePose(preset: PoseName | null): void
+  /**
+   * ④ 衣服的挂点：整身的主网格与骨架。衣服挂成它的子对象、绑同一个骨架，
+   * 就同时吃到「整身位置 / 缩放」「骨架跟随」「姿势旋转」三样，不用自己算。
+   */
+  figureSkin(): { readonly mesh: THREE.SkinnedMesh; readonly skeleton: THREE.Skeleton } | null
+  /**
+   * 对与人物同空间、同骨架的几何（衣服网格）生成同一套 gen_* 形变。
+   * 现成衣服只带 MakeHuman 的原生 morph，滑杆走的却是运行时生成的 gen_*；
+   * 不补这一批，拉长手臂时袖子站着不动，人就从衣服里穿出去了。
+   */
+  generatedMorphsFor(geo: THREE.BufferGeometry): ReadonlyArray<{ readonly name: string; readonly delta: Float32Array }>
+  /** 四个部位的 morph 权重按名字合并（取绝对值最大的那个）：衣服只有一套权重数组。 */
+  mergedMorphWeights(): Record<string, number>
   dispose(): void
 }
 
 interface PartSlot {
   /** 部位网格的挂点（工位上方，底部贴桌面） */
   readonly holder: THREE.Group
-  readonly mesh: THREE.Mesh
+  readonly mesh: THREE.SkinnedMesh
   readonly material: THREE.MeshStandardMaterial
   /** 部位几何在原始网格坐标里的中心（x、z）与最低点（y），用于把部件摆到工位 */
   readonly offset: THREE.Vector3
@@ -247,6 +260,12 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   let poseRoot: THREE.Group | null = null
   /** 每根骨的关节锚点（静止位附近的一圈顶点，骨架跟随） */
   let anchors = new Map<string, JointAnchor>()
+  /**
+   * 静止位的关节坐标（模型空间）。生成式 morph 只在加载时算一次，必须用这份：
+   * 等人物被摆到整身上再算，bonePositions 会把世界变换倒回局部，关节被缩放和位移带偏，
+   * 算出来的「手臂加长」位移会大一个数量级，衣服肩部直接撕出尖角。
+   */
+  let restBones: BonePositions | null = null
 
   async function build(): Promise<void> {
     const gltf = await new GLTFLoader().loadAsync(assetId('body.clay').url)
@@ -283,6 +302,7 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
 
     const names = morphNames(src)
     const bones = bonePositions(src, boneNames)
+    restBones = bones
     // 关节锚点：每根骨静止位附近的一圈顶点，骨架跟随用
     anchors = jointAnchors(
       geo.attributes.position,
@@ -612,7 +632,9 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       fade(slot, 1)
     },
     hitTest(raycaster) {
-      const meshes = PARTS.map((part) => slots[part]?.mesh).filter((m): m is THREE.Mesh => !!m && m.visible)
+      const meshes = PARTS.map((part) => slots[part]?.mesh).filter(
+        (m): m is THREE.SkinnedMesh => !!m && m.visible,
+      )
       if (meshes.length === 0) return null
       const hit = raycaster.intersectObjects(meshes, false)[0]
       if (!hit) return null
@@ -786,6 +808,36 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
       const seat = poseSeatOf(name)
       shiftFigureSeat(seat - pose.seat)
       pose.seat = seat
+    },
+    figureSkin() {
+      const body = slots.body
+      if (!body || !skeleton) return null
+      return { mesh: body.mesh, skeleton }
+    },
+    generatedMorphsFor(geo) {
+      if (!skeleton || !restBones) return []
+      const boneNames = skelBones.map((bone) => bone.name)
+      // 衣服的顶点落在哪个部位，同样按最大骨骼权重分：生成式 morph 是按骨骼权重散开的，
+      // 分类只是给「脸朝哪边」这类判断一个依据
+      const partOfVertex = classifyVertices(geo, boneNames)
+      return generateMorphs(geo, partOfVertex, restBones, boneNames)
+    },
+    mergedMorphWeights() {
+      const out: Record<string, number> = {}
+      for (const part of PARTS) {
+        const slot = slots[part]
+        if (!slot) continue
+        const dict = slot.mesh.morphTargetDictionary ?? {}
+        const influences = slot.mesh.morphTargetInfluences
+        if (!influences) continue
+        for (const [name, index] of Object.entries(dict)) {
+          const value = influences[index] ?? 0
+          // 同一条 morph 在不同部位上分担不同的量（gen_arm_length 只出现在手臂那块的滑杆里）；
+          // 衣服是整件，取绝对值最大的那个就是它该吃的形变
+          if (Math.abs(value) > Math.abs(out[name] ?? 0)) out[name] = value
+        }
+      }
+      return out
     },
     dispose() {
       disposed = true
