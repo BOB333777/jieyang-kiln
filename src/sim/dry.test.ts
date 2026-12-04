@@ -62,7 +62,7 @@ describe('阴干：单向门', () => {
   })
 
   it('不变量：阴干只加 s5_dried，其余字段原样带过（设计文档：纯视觉过场不改任何数据）', () => {
-    const s = { ...session(), s1_confirmed: true, s4_outfit: { id: 2 } }
+    const s = { ...session(), s1_confirmed: true, s4_outfit: { top: 'shirt' } }
     const { s5_dried, ...rest } = markDried(s)
     expect(s5_dried).toBe(true)
     // 逐字段比对整局：不列字段名清单，后面加阶段（s2_shape、s6_glaze…）时这条仍守得住

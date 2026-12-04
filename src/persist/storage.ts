@@ -2,7 +2,7 @@ import { SCHEMA_VERSION, type GameSession, type Part, type ShapeState, type Shap
 import { isValidSplit } from '../sim/split'
 import { SHAPE_PARTS, clampShapeValue, shapeSliders } from '../sim/shape'
 import { decodeGlaze, encodeGlaze } from './glazeCodec'
-import { isValidOutfitId } from '../sim/outfit'
+import { sanitizeOutfit } from '../sim/outfit'
 import { isValidPoseName } from '../sim/pose'
 
 const KEY = 'jieyang.taosu.save'
@@ -89,12 +89,10 @@ function sanitize(raw: unknown): GameSession | null {
   // ③ 姿势是可选字段：旧档没有它 = 静止位，不算坏档；preset 不在五个预设里 → 只丢姿势，保留整局。
   const posePreset = (d.s3_pose as Record<string, unknown> | undefined)?.preset
   if (isValidPoseName(posePreset)) session.s3_pose = { preset: posePreset }
-  // ④ 衣服是可选字段：旧档（拆泥阶段存的）没有它，不算坏档。id 不在数据表里 → 只丢衣服，保留整局。
-  const outfit = d.s4_outfit
-  if (outfit != null) {
-    const id = (outfit as Record<string, unknown>).id
-    if (isValidOutfitId(id) && id !== 0) session.s4_outfit = { id }
-  }
+  // ④ 衣服是可选字段：旧档（拆泥阶段存的）没有它，不算坏档。
+  //    按槽位逐项清洗：槽位名不对 / 件不在表里 → 只丢这一项，保留整局。
+  const outfit = sanitizeOutfit(d.s4_outfit)
+  if (outfit) session.s4_outfit = outfit
   // ⑤ 阴干同理：非布尔值不认，只丢标记。
   if (typeof d.s5_dried === 'boolean') session.s5_dried = d.s5_dried
   // 釉层缺失（拆泥阶段的存档）或解不出来：退回「还没上釉」，不把整局判成坏档——
