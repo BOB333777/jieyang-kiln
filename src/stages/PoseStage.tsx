@@ -15,7 +15,7 @@ import { PARTS } from '../sim/split'
  * 贴桌高度随姿势插值——坐 / 跪 / 盘腿的最低点是臀 / 膝 / 腿侧，不垫起来会陷进桌面。
  * 姿势是数据（s3_pose）：点击即落盘，补帧只是表现；换选随时可以，从当前姿态续接。
  */
-export function PoseStage({ onBack }: { onBack: () => void }) {
+export function PoseStage({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { session, canSave, discarded } = useSession()
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -96,6 +96,10 @@ export function PoseStage({ onBack }: { onBack: () => void }) {
         <div className="stage-actions">
           <button type="button" className="ghost" onClick={onBack}>
             {t('pose.back')}
+          </button>
+          {/* 姿势在衣服之前：骨骼摆好了才穿得上（设计文档 §2.3） */}
+          <button type="button" onClick={onNext} disabled={!ready || failed}>
+            {t('pose.next')}
           </button>
         </div>
       </div>

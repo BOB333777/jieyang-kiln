@@ -75,7 +75,8 @@ canvas {
 
 .split-panel,
 .combine-panel,
-.pose-panel {
+.pose-panel,
+.outfit-panel {
   width: min(640px, 100%);
   margin: 0 auto;
   display: flex;
@@ -100,7 +101,8 @@ canvas {
 
 /* ─── 姿势：五个预设按钮 ─── */
 
-.pose-presets {
+.pose-presets,
+.outfit-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -110,14 +112,36 @@ canvas {
   gap: 10px;
 }
 
-.pose-presets button {
+.pose-presets button,
+.outfit-list button {
   min-height: 44px;
   padding: 8px 22px;
 }
 
-.pose-presets button.is-active {
+/* 列表里没选中的项要压下去：全局 button 的底色就是 accent，不覆盖的话「选中」看不出来 */
+.outfit-list button {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--stroke);
+  color: var(--ink);
+}
+
+.pose-presets button.is-active,
+.outfit-list button.is-active {
   background: var(--accent);
   border-color: var(--accent);
+  color: #fbf6ee;
+}
+
+/* 「不穿」那一项用虚边，和「穿了一件」区分开 */
+.outfit-list button.is-bare {
+  border-style: dashed;
+}
+
+.outfit-list button.is-bare.is-active {
+  border-style: solid;
+  background: transparent;
+  border-color: var(--stroke);
+  color: var(--ink-dim);
 }
 
 /* ─── 四段滑杆 ─── */
