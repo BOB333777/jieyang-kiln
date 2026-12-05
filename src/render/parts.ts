@@ -905,6 +905,8 @@ export function createPartRig(opts: { tableTop: THREE.Vector3 }): PartRig {
   /**
    * 骨架跟随（M2）：morph 权重变过就按锚点圈重算关节位、刷新蒙皮逆矩阵——
    * 姿势绕变形后的关节转，滑杆拉满部位不错位。应用姿势前调一次即可。
+   * 必须先回到静止位再算：合体阶段 restorePose 已摆过姿势，摆姿后的世界
+   * 反推局部位置会把姿势抵消进位置、逆矩阵会把蒙皮钉回几何形状。
    */
   function ensureJoints(): void {
     if (!pose.jointsDirty || !skeleton || !poseRoot) return
