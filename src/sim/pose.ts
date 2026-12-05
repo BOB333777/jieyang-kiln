@@ -16,7 +16,8 @@ export type BoneEuler = readonly [number, number, number]
 
 /** 某个预设的骨骼角度表：没列出的骨 = 静止位。 */
 export function presetBones(name: PoseName): Readonly<Record<string, BoneEuler>> {
-  return data.presets[name].bones as Readonly<Record<string, BoneEuler>>
+  // JSON 导入把数组推成 number[]（8 预设全非空后与 BoneEuler 三元组不重叠），经 unknown 收窄
+  return data.presets[name].bones as unknown as Readonly<Record<string, BoneEuler>>
 }
 
 /** 切换补帧时长（毫秒，数据表）。 */

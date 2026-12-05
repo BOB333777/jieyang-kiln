@@ -15,12 +15,8 @@ describe('姿势：预设表', () => {
     expect(POSE_NAMES).toEqual(['stand', 'sit', 'crouch', 'kneel', 'pickUp', 'raiseHand', 'dance', 'jump'])
   })
 
-  it('站姿是静止位：一根骨都不动', () => {
-    expect(presetBones('stand')).toEqual({})
-  })
-
-  it('其余七个预设都有骨骼角度', () => {
-    for (const name of ['sit', 'crouch', 'kneel', 'pickUp', 'raiseHand', 'dance', 'jump'] as const) {
+  it('八个预设都有骨骼角度（站姿从素材 Idle 提取，不再是空表）', () => {
+    for (const name of POSE_NAMES) {
       expect(Object.keys(presetBones(name)).length).toBeGreaterThan(0)
     }
   })
